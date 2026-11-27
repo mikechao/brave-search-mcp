@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/server';
 import type { FeatureConfig } from './config-loader.js';
 import process from 'node:process';
 import { validateTransportAuthConfig } from './auth/startup-validation.js';
@@ -77,7 +77,7 @@ async function main(): Promise<void> {
     createServerFactory(braveApiKey, cliOptions.isUI, runtimeConfig.featureConfig),
     cliOptions.isHttp,
     {
-      allowedHosts: runtimeConfig.featureConfig.server.allowedHosts,
+      ...runtimeConfig.featureConfig.server,
       auth: runtimeConfig.featureConfig.auth,
     },
   );

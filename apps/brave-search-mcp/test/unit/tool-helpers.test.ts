@@ -1,4 +1,4 @@
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { CallToolResult } from '@modelcontextprotocol/server';
 import type { ToolInterceptor } from '../../src/tools/tool-helpers.js';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';

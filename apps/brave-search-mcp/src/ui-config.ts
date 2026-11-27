@@ -1,3 +1,5 @@
+import type { CallToolResult, StandardSchemaWithJSON } from '@modelcontextprotocol/server';
+
 export const CHATGPT_MIME_TYPE = 'text/html+skybridge';
 export const OPENAI_CDN_RESOURCE_DOMAIN = 'https://cdn.openai.com';
 export const OPENAI_WIDGET_DOMAIN = 'mc-brave-search-mcp';
@@ -41,9 +43,7 @@ export interface UiToolSpecConfig {
 export interface UiSearchToolTarget {
   name: string;
   description: string;
-  inputSchema: {
-    shape: unknown;
-  };
-  execute: (input: never) => Promise<unknown>;
+  inputSchema: StandardSchemaWithJSON;
+  execute: (input: never) => Promise<CallToolResult>;
   uiSpec?: UiToolSpecConfig;
 }

@@ -6,6 +6,10 @@ An MCP Server implementation that integrates the [Brave Search API](https://brav
   <img width="380" height="200" src="https://glama.ai/mcp/servers/@mikechao/brave-search-mcp/badge" alt="Brave Search MCP server" />
 </a>
 
+## MCP client compatibility
+
+HTTP and stdio clients must support MCP protocol revision [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28) and use `server/discover`. The server rejects the older `initialize` handshake on both transports. When using the v2 TypeScript SDK, pin the client with `{ versionNegotiation: { mode: { pin: '2026-07-28' } } }`.
+
 ## Features
 
 - **Web Search**: Perform a regular search on the web
@@ -148,12 +152,15 @@ These settings are always read from the process environment, regardless of mode:
 
 When `BRAVE_MCP_CONFIG` is not set, these feature env vars are supported:
 
-- `ALLOWED_HOSTS` (HTTP mode only): Comma-separated list of allowed hostnames for Host header validation.
+- `ALLOWED_HOSTS` (HTTP mode only): Comma-separated list of allowed hostnames for the HTTP Host header. Loopback bindings default to loopback hostnames when this list is unset.
   - Example: `ALLOWED_HOSTS=localhost,127.0.0.1,my-app.ngrok-free.app`
   - Use hostnames only (no scheme/path), e.g. `my-app.ngrok-free.app` not `https://my-app.ngrok-free.app/mcp`
+- `ALLOWED_ORIGINS` (HTTP mode only): Comma-separated list of browser hostnames allowed in the Origin header for `/mcp`. For example, `ALLOWED_ORIGINS=browser.example.com` allows a browser client at `https://browser.example.com` to connect to an MCP endpoint on a different hostname.
+  - Use bare hostnames. Origin matching ignores scheme and port.
+  - When unset, loopback bindings allow browser origins on loopback hostnames and other bindings keep open CORS. A configured list replaces the default. Requests without an Origin header are handled by the Host and authentication policies.
 - `BRAVE_MCP_POLICY_FILE`: JSON policy file path.
 - `BRAVE_MCP_POLICY_REDACT`: `true` to redact matched text instead of blocking it.
-- `BRAVE_MCP_REQUEST_LIMIT`: Positive integer request cap.
+- `BRAVE_MCP_REQUEST_LIMIT`: Positive integer request cap. The usage count persists across tool calls in a stdio connection. Persistence across HTTP requests is pending.
 - `BRAVE_MCP_WINDOW_SECONDS`: Non-negative integer rolling window size.
 - `BRAVE_MCP_COOLDOWN_SECONDS`: Non-negative integer cooldown after the limit is exceeded.
 - `BRAVE_MCP_AUDIT_LOG`: `true` to emit audit logs.
@@ -174,7 +181,7 @@ HOST=127.0.0.1 ALLOWED_HOSTS=localhost,127.0.0.1,my-app.ngrok-free.app BRAVE_API
 
 ### File mode (`BRAVE_MCP_CONFIG`)
 
-When `BRAVE_MCP_CONFIG` is set, the file controls feature configuration, including the HTTP host allowlist.
+When `BRAVE_MCP_CONFIG` is set, the file controls feature configuration, including the HTTP Host and Origin allowlists.
 
 ```toml
 [auth]
@@ -215,12 +222,17 @@ allowedHosts = [
   "127.0.0.1",
   "my-app.ngrok-free.app",
 ]
+allowedOrigins = [
+  "localhost",
+  "127.0.0.1",
+  "browser.example.com",
+]
 ```
 
 Notes:
 
 - `BRAVE_API_KEY`, `PORT`, and `HOST` remain environment-only even in file mode.
-- If you set overlapping feature env vars such as `BRAVE_MCP_REQUEST_LIMIT` or `ALLOWED_HOSTS` alongside `BRAVE_MCP_CONFIG`, startup warns that they are being ignored.
+- If you set overlapping feature env vars such as `BRAVE_MCP_REQUEST_LIMIT`, `ALLOWED_HOSTS`, or `ALLOWED_ORIGINS` alongside `BRAVE_MCP_CONFIG`, startup warns that they are being ignored.
 - Unknown TOML keys also emit warnings so typos like `[guardrails]` are visible before you debug runtime behavior.
 
 To validate a config file without starting the server, use the packaged entrypoint after building the app workspace:

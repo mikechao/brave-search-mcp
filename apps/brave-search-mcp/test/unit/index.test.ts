@@ -1,4 +1,4 @@
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockState = vi.hoisted(() => {
@@ -71,13 +71,13 @@ describe('index entrypoint', () => {
     vi.restoreAllMocks();
   });
 
-  it('passes createServer callback, http flag, and allowedHosts to startServer', async () => {
+  it('passes the server factory, HTTP flag, and HTTP allowlists to startServer', async () => {
     let capturedCreateServer: (() => McpServer) | undefined;
     let capturedHttpFlag: boolean | undefined;
-    let capturedOptions: { allowedHosts?: string[]; auth?: Record<string, unknown> } | undefined;
+    let capturedOptions: { allowedHosts?: string[]; allowedOrigins?: string[] } | undefined;
     const featureConfig = {
       ...createFeatureConfig(),
-      server: { allowedHosts: ['localhost'] },
+      server: { allowedHosts: ['localhost'], allowedOrigins: ['browser.example.com'] },
     };
     mockState.resolveRuntimeConfigMock.mockReturnValue({
       mode: 'env',
@@ -86,7 +86,7 @@ describe('index entrypoint', () => {
       unknownKeys: [],
       maskedForDisplay: featureConfig,
     });
-    mockState.startServerMock.mockImplementation((createServer: () => McpServer, isHttp: boolean, options: { allowedHosts?: string[] }) => {
+    mockState.startServerMock.mockImplementation((createServer: () => McpServer, isHttp: boolean, options: typeof capturedOptions) => {
       capturedCreateServer = createServer;
       capturedHttpFlag = isHttp;
       capturedOptions = options;
@@ -103,7 +103,7 @@ describe('index entrypoint', () => {
     }));
     expect(mockState.startServerMock).toHaveBeenCalledTimes(1);
     expect(capturedHttpFlag).toBe(true);
-    expect(capturedOptions).toEqual({ allowedHosts: ['localhost'], auth: featureConfig.auth });
+    expect(capturedOptions).toEqual({ ...featureConfig.server, auth: featureConfig.auth });
     expect(capturedCreateServer).toBeTypeOf('function');
 
     const serverInstance = capturedCreateServer!();

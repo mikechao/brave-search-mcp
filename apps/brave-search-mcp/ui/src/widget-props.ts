@@ -1,8 +1,8 @@
+import type { CallToolResult } from '@modelcontextprotocol/client';
 /**
  * Shared WidgetProps interface for both MCP-APP and ChatGPT modes
  */
 import type { App, McpUiDisplayMode, McpUiHostContext } from '@modelcontextprotocol/ext-apps';
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 
 export type DisplayMode = McpUiDisplayMode;
 

@@ -39,6 +39,7 @@ export interface GuardrailConfigResolved {
 
 export interface ServerFeatureConfig {
   allowedHosts?: string[];
+  allowedOrigins?: string[];
 }
 
 export interface FeatureConfig {
@@ -74,6 +75,7 @@ interface KnownKeySchema {
 const CONFIG_ENV_VAR = 'BRAVE_MCP_CONFIG';
 const IGNORED_FEATURE_ENV_VARS = [
   'ALLOWED_HOSTS',
+  'ALLOWED_ORIGINS',
   'BRAVE_MCP_HTTP_API_KEY',
   'BRAVE_MCP_REQUIRE_AUTH',
   'BRAVE_MCP_CALLER_ID',
@@ -194,7 +196,8 @@ function resolveFeatureConfigFromEnv(env: NodeJS.ProcessEnv): FeatureConfig {
     requireJustification: parseEnvBoolean(env.BRAVE_MCP_REQUIRE_JUSTIFICATION),
   };
   featureConfig.server = {
-    allowedHosts: parseAllowedHostsEnv(env.ALLOWED_HOSTS),
+    allowedHosts: parseEnvHostnameList(env.ALLOWED_HOSTS),
+    allowedOrigins: parseEnvHostnameList(env.ALLOWED_ORIGINS),
   };
 
   return featureConfig;
@@ -357,6 +360,7 @@ function validateServerFeatureConfig(table: ConfigTable | undefined, path: strin
 
   return {
     allowedHosts: validateOptionalStringArray(table.allowedHosts, `${path}.allowedHosts`),
+    allowedOrigins: validateOptionalStringArray(table.allowedOrigins, `${path}.allowedOrigins`),
   };
 }
 
@@ -397,6 +401,7 @@ function collectUnknownKeys(parsed: ConfigTable): string[] {
     },
     server: {
       allowedHosts: true,
+      allowedOrigins: true,
     },
   }, warnings);
   return warnings.sort();
@@ -437,7 +442,7 @@ function isPlainObject(value: unknown): value is ConfigTable {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function parseAllowedHostsEnv(value: string | undefined): string[] | undefined {
+function parseEnvHostnameList(value: string | undefined): string[] | undefined {
   const hosts = value
     ?.split(',')
     .map(host => host.trim())

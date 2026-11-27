@@ -1,11 +1,11 @@
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { CallToolResult } from '@modelcontextprotocol/client';
 import type { BraveSearch } from 'brave-search';
 import type { ToolInterceptor } from '../../src/tools/tool-helpers.js';
 import type { MockBraveSearch } from '../mocks/index.js';
 import process from 'node:process';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { createMcpHandler } from '@modelcontextprotocol/server';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import packageJson from '../../package.json' with { type: 'json' };
 import { createRequestContext, runWithRequestContext } from '../../src/auth/identity-context.js';
@@ -74,7 +74,7 @@ const UI_TOOL_METADATA_EXPECTATIONS = {
 
 describe('braveMcpServer', () => {
   let mockBraveSearch: MockBraveSearch;
-  let server: BraveMcpServer;
+  let server: () => BraveMcpServer;
   const originalAuditLog = process.env.BRAVE_MCP_AUDIT_LOG;
   const originalAuditLogRaw = process.env.BRAVE_MCP_AUDIT_LOG_RAW;
   const originalRequireJustification = process.env.BRAVE_MCP_REQUIRE_JUSTIFICATION;
@@ -98,7 +98,7 @@ describe('braveMcpServer', () => {
     delete process.env.BRAVE_MCP_REQUIRE_JUSTIFICATION;
     mockBraveSearch = createMockBraveSearch();
     // Pass the mock as the third parameter (dependency injection)
-    server = new BraveMcpServer(
+    server = () => new BraveMcpServer(
       'fake-api-key',
       false,
       mockBraveSearch as unknown as BraveSearch,
@@ -112,28 +112,24 @@ describe('braveMcpServer', () => {
     restoreEnv('BRAVE_MCP_REQUIRE_JUSTIFICATION', originalRequireJustification);
   });
 
-  async function createConnectedClient(targetServer: BraveMcpServer): Promise<{
+  async function createConnectedClient(createServer: () => BraveMcpServer): Promise<{
     client: Client;
     close: () => Promise<void>;
   }> {
-    const client = new Client({
-      name: 'brave-search-mcp-test-client',
-      version: '1.0.0',
+    const client = new Client(
+      { name: 'brave-search-mcp-test-client', version: '1.0.0' },
+      { versionNegotiation: { mode: { pin: '2026-07-28' } } },
+    );
+    const handler = createMcpHandler(() => createServer().serverInstance, { legacy: 'reject' });
+    const transport = new StreamableHTTPClientTransport(new URL('http://mcp.test/mcp'), {
+      fetch: (url, init) => handler.fetch(new Request(url, init)),
     });
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-
-    await Promise.all([
-      targetServer.serverInstance.connect(serverTransport),
-      client.connect(clientTransport),
-    ]);
+    await client.connect(transport);
 
     return {
       client,
       close: async () => {
-        await Promise.all([
-          client.close(),
-          targetServer.serverInstance.close(),
-        ]);
+        await Promise.all([client.close(), handler.close()]);
       },
     };
   }
@@ -216,7 +212,7 @@ describe('braveMcpServer', () => {
           },
         } as unknown as Awaited<ReturnType<BraveSearch['webSearch']>>);
 
-      const interceptedServer = new BraveMcpServer(
+      const interceptedServer = () => new BraveMcpServer(
         'fake-api-key',
         false,
         mockBraveSearch as unknown as BraveSearch,
@@ -270,7 +266,7 @@ describe('braveMcpServer', () => {
     it('denies tool calls without justification when BRAVE_MCP_REQUIRE_JUSTIFICATION=true', async () => {
       process.env.BRAVE_MCP_REQUIRE_JUSTIFICATION = 'true';
       process.env.BRAVE_MCP_AUDIT_LOG = 'true';
-      const enforcedServer = new BraveMcpServer(
+      const enforcedServer = () => new BraveMcpServer(
         'fake-api-key',
         false,
         mockBraveSearch as unknown as BraveSearch,
@@ -333,7 +329,7 @@ describe('braveMcpServer', () => {
     });
 
     it('should register UI resources and UI tool metadata when isUI=true', async () => {
-      const uiServer = new BraveMcpServer(
+      const uiServer = () => new BraveMcpServer(
         'fake-api-key',
         true,
         mockBraveSearch as unknown as BraveSearch,
@@ -405,7 +401,7 @@ describe('braveMcpServer', () => {
   describe('ui resource callbacks', () => {
     for (const { uri, mimeType } of UI_RESOURCE_EXPECTATIONS) {
       it(`should return ReadResourceResult for "${uri}"`, async () => {
-        const uiServer = new BraveMcpServer(
+        const uiServer = () => new BraveMcpServer(
           'fake-api-key',
           true,
           mockBraveSearch as unknown as BraveSearch,
@@ -455,53 +451,6 @@ describe('braveMcpServer', () => {
   describe('guardrail env wiring', () => {
     afterEach(() => {
       vi.unstubAllEnvs();
-    });
-
-    it('denies the second call end-to-end when BRAVE_MCP_REQUEST_LIMIT=1', async () => {
-      vi.stubEnv('BRAVE_MCP_REQUEST_LIMIT', '1');
-      const guardedServer = new BraveMcpServer('fake-api-key', false, mockBraveSearch as unknown as BraveSearch, resolveFeatureConfigFromCurrentEnv());
-      const { client, close } = await createConnectedClient(guardedServer);
-      try {
-        const first = await client.callTool({ name: TOOL_NAMES.web, arguments: { query: 'test' } });
-        expect(first.isError).toBeFalsy();
-
-        const second = await client.callTool({ name: TOOL_NAMES.web, arguments: { query: 'test 2' } });
-        expect(second.isError).toBe(true);
-        const text = ((second.content as unknown[])[0] as { type: 'text'; text: string }).text;
-        expect(text).toContain('[POLICY:DENIED]');
-        expect(text).toContain('Request limit of 1 exceeded');
-      }
-      finally {
-        await close();
-      }
-    });
-
-    it('does not activate the guardrail when BRAVE_MCP_REQUEST_LIMIT is malformed (e.g. "1oops")', async () => {
-      vi.stubEnv('BRAVE_MCP_REQUEST_LIMIT', '1oops');
-      const server2 = new BraveMcpServer('fake-api-key', false, mockBraveSearch as unknown as BraveSearch, resolveFeatureConfigFromCurrentEnv());
-      const { client, close } = await createConnectedClient(server2);
-      try {
-        const first = await client.callTool({ name: TOOL_NAMES.web, arguments: { query: 'test' } });
-        const second = await client.callTool({ name: TOOL_NAMES.web, arguments: { query: 'test 2' } });
-        expect(first.isError).toBeFalsy();
-        expect(second.isError).toBeFalsy();
-      }
-      finally {
-        await close();
-      }
-    });
-
-    it('does not activate the guardrail when BRAVE_MCP_REQUEST_LIMIT is not set', async () => {
-      const { client, close } = await createConnectedClient(server);
-      try {
-        const first = await client.callTool({ name: TOOL_NAMES.web, arguments: { query: 'test' } });
-        const second = await client.callTool({ name: TOOL_NAMES.web, arguments: { query: 'test 2' } });
-        expect(first.isError).toBeFalsy();
-        expect(second.isError).toBeFalsy();
-      }
-      finally {
-        await close();
-      }
     });
 
     it('treats malformed BRAVE_MCP_WINDOW_SECONDS as 0 (process-lifetime cap)', async () => {

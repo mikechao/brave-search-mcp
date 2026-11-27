@@ -1,5 +1,4 @@
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { ReadResourceResult } from '@modelcontextprotocol/sdk/types.js';
+import type { McpServer, ReadResourceResult, ServerContext } from '@modelcontextprotocol/server';
 import type { BraveImageSearchTool } from './tools/BraveImageSearchTool.js';
 import type { BraveLocalSearchTool } from './tools/BraveLocalSearchTool.js';
 import type { BraveNewsSearchTool } from './tools/BraveNewsSearchTool.js';
@@ -10,21 +9,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
+import { withMcpLogger } from './mcp-logging.js';
 import {
   CHATGPT_MIME_TYPE,
   OPENAI_WIDGET_DOMAIN,
 
 } from './ui-config.js';
-
-type LogLevel
-  = 'error'
-    | 'debug'
-    | 'info'
-    | 'notice'
-    | 'warning'
-    | 'critical'
-    | 'alert'
-    | 'emergency';
 
 interface UiSearchTools {
   image: BraveImageSearchTool;
@@ -37,7 +27,6 @@ interface UiSearchTools {
 interface RegisterUiSearchToolsOptions {
   server: McpServer;
   distDir: string;
-  log: (message: string, level?: LogLevel) => void;
   annotations: {
     readOnlyHint: true;
     destructiveHint: false;
@@ -51,7 +40,7 @@ interface LoadUiBundleOptions {
   resourceUri: string;
   mimeType: string;
   bundlePath: string;
-  log: (message: string, level?: LogLevel) => void;
+  context: ServerContext;
   csp?: ResourceCsp;
   openaiWidgetCsp?: OpenAIWidgetCsp;
   openaiWidgetDomain?: string;
@@ -63,7 +52,6 @@ interface RegisterUiResourceOptions {
   resourceUri: string;
   description: string;
   bundlePath: string;
-  log: (message: string, level?: LogLevel) => void;
 }
 
 interface RegisterMcpAppResourceOptions extends RegisterUiResourceOptions {
@@ -101,7 +89,7 @@ async function loadUiBundle({
   resourceUri,
   mimeType,
   bundlePath,
-  log,
+  context,
   csp,
   openaiWidgetCsp,
   openaiWidgetDomain,
@@ -129,7 +117,7 @@ async function loadUiBundle({
   }
   catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    log(`UI bundle missing at ${uiPath}: ${message}`, 'warning');
+    await context.mcpReq.log('warning', `UI bundle missing at ${uiPath}: ${message}`).catch(() => {});
     return {
       contents: [
         {
@@ -148,7 +136,6 @@ function registerMcpAppResource({
   resourceUri,
   description,
   bundlePath,
-  log,
   csp,
 }: RegisterMcpAppResourceOptions): void {
   registerAppResource(
@@ -156,14 +143,14 @@ function registerMcpAppResource({
     resourceUri,
     resourceUri,
     { mimeType: RESOURCE_MIME_TYPE, description },
-    async (): Promise<ReadResourceResult> => {
+    async (_uri, context): Promise<ReadResourceResult> => {
       return loadUiBundle({
         distDir,
         resourceUri,
         mimeType: RESOURCE_MIME_TYPE,
         bundlePath,
         csp,
-        log,
+        context,
       });
     },
   );
@@ -176,14 +163,13 @@ function registerChatgptWidgetResource({
   resourceUri,
   description,
   bundlePath,
-  log,
   csp,
 }: RegisterChatgptWidgetResourceOptions): void {
   server.registerResource(
     registrationName,
     resourceUri,
     { mimeType: CHATGPT_MIME_TYPE, description },
-    async (): Promise<ReadResourceResult> => {
+    async (_uri, context): Promise<ReadResourceResult> => {
       return loadUiBundle({
         distDir,
         resourceUri,
@@ -191,7 +177,7 @@ function registerChatgptWidgetResource({
         bundlePath,
         openaiWidgetCsp: csp,
         openaiWidgetDomain: OPENAI_WIDGET_DOMAIN,
-        log,
+        context,
       });
     },
   );
@@ -226,15 +212,13 @@ function registerUiTool({
   tool: UiSearchToolTarget;
   uiSpec: UiToolSpecConfig;
 }): void {
-  // The Apps SDK expects a narrower schema/handler shape here than our shared tool interface exposes,
-  // so we keep the casts at this boundary instead of spreading them through the main control flow.
   registerAppTool(
     server,
     tool.name,
     {
       title: uiSpec.title,
       description: tool.description,
-      inputSchema: tool.inputSchema.shape as never,
+      inputSchema: tool.inputSchema,
       annotations,
       _meta: buildToolMeta({
         mcpAppResourceUri: uiSpec.mcpAppResourceUri,
@@ -242,14 +226,13 @@ function registerUiTool({
         toolMeta: uiSpec.toolMeta,
       }),
     },
-    tool.execute.bind(tool) as never,
+    (input, context) => withMcpLogger(context, () => tool.execute(input as never)),
   );
 }
 
 export function registerUiSearchTools({
   server,
   distDir,
-  log,
   annotations,
   tools,
 }: RegisterUiSearchToolsOptions): void {
@@ -265,7 +248,6 @@ export function registerUiSearchTools({
       resourceUri: uSpec.mcpAppResourceUri,
       description: uSpec.mcpApp.description,
       bundlePath: uSpec.mcpApp.bundlePath,
-      log,
       csp: uSpec.mcpApp.csp,
     });
 
@@ -276,7 +258,6 @@ export function registerUiSearchTools({
       resourceUri: uSpec.chatgptResourceUri,
       description: uSpec.chatgptWidget.description,
       bundlePath: uSpec.chatgptWidget.bundlePath,
-      log,
       csp: uSpec.chatgptWidget.csp,
     });
 

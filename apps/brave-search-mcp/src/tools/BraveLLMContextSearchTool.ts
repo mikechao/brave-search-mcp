@@ -1,4 +1,4 @@
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { CallToolResult } from '@modelcontextprotocol/server';
 import type { BraveSearch, ContextThresholdMode } from 'brave-search';
 import type { ToolInterceptor, ToolLogger } from './tool-helpers.js';
 import { z } from 'zod';

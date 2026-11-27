@@ -30,7 +30,7 @@
 
 ## Testing Guidelines
 
-- This workspace uses Vitest for unit, integration, and eval coverage.
+- This workspace uses Vitest for unit and integration coverage.
 - Keep new logic small and verifiable; run `pnpm run check` and `pnpm run test` before opening a PR.
 
 ## Commit & Pull Request Guidelines

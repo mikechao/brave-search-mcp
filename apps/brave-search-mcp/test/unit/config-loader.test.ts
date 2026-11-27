@@ -15,6 +15,7 @@ describe('config-loader', () => {
         BRAVE_MCP_COOLDOWN_SECONDS: '3oops',
         BRAVE_MCP_REQUIRE_JUSTIFICATION: 'true',
         ALLOWED_HOSTS: ' localhost,127.0.0.1 ,, ',
+        ALLOWED_ORIGINS: ' browser.example.com,admin.example.com ,, ',
       },
       warn: () => {},
     });
@@ -27,6 +28,7 @@ describe('config-loader', () => {
       requireJustification: true,
     });
     expect(runtimeConfig.featureConfig.server.allowedHosts).toEqual(['localhost', '127.0.0.1']);
+    expect(runtimeConfig.featureConfig.server.allowedOrigins).toEqual(['browser.example.com', 'admin.example.com']);
   });
 
   it('loads a valid TOML config file and masks secrets for display', () => {
@@ -40,6 +42,8 @@ describe('config-loader', () => {
     expect(runtimeConfig.mode).toBe('file');
     expect(runtimeConfig.featureConfig.guardrail.requestLimit).toBe(5);
     expect(runtimeConfig.featureConfig.server.allowedHosts).toEqual(['localhost', '127.0.0.1']);
+    expect(runtimeConfig.featureConfig.server.allowedOrigins).toEqual(['browser.example.com']);
+    expect(runtimeConfig.unknownKeys).toEqual([]);
     expect(runtimeConfig.featureConfig.auth.jwt).toEqual({
       jwksUri: 'https://idp.example.com/.well-known/jwks.json',
       audience: 'brave-search-mcp',
@@ -72,13 +76,15 @@ describe('config-loader', () => {
         BRAVE_MCP_CONFIG: path.join(FIXTURES_DIR, 'config.unknown.toml'),
         BRAVE_MCP_REQUEST_LIMIT: '10',
         ALLOWED_HOSTS: 'localhost',
+        ALLOWED_ORIGINS: 'ignored.example.com',
       },
       warn: message => warnings.push(message),
     });
 
-    expect(runtimeConfig.ignoredEnvVars).toEqual(['ALLOWED_HOSTS', 'BRAVE_MCP_REQUEST_LIMIT']);
+    expect(runtimeConfig.ignoredEnvVars).toEqual(['ALLOWED_HOSTS', 'ALLOWED_ORIGINS', 'BRAVE_MCP_REQUEST_LIMIT']);
     expect(runtimeConfig.unknownKeys).toEqual(['auth.oauth.badSecretRef', 'guardrails']);
     expect(warnings).toContain('Warning: ignoring ALLOWED_HOSTS because BRAVE_MCP_CONFIG is set');
+    expect(warnings).toContain('Warning: ignoring ALLOWED_ORIGINS because BRAVE_MCP_CONFIG is set');
     expect(warnings).toContain('Warning: ignoring BRAVE_MCP_REQUEST_LIMIT because BRAVE_MCP_CONFIG is set');
     expect(warnings).toContain('Warning: unknown config key auth.oauth.badSecretRef');
     expect(warnings).toContain('Warning: unknown config key guardrails');

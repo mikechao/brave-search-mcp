@@ -24,20 +24,25 @@ export interface RequestContext {
   identity: CallerIdentity;
 }
 
-const requestContextStorage = new AsyncLocalStorage<RequestContext>();
+const contextStorage = new AsyncLocalStorage<RequestContext | { identity: CallerIdentity; requestId?: undefined }>();
 
 export function createRequestContext(identity: CallerIdentity, requestId: string = randomUUID()): RequestContext {
   return { requestId, identity };
 }
 
 export function runWithRequestContext<T>(context: RequestContext, fn: () => T): T {
-  return requestContextStorage.run(context, fn);
+  return contextStorage.run(context, fn);
+}
+
+export function runWithCallerIdentity<T>(identity: CallerIdentity, fn: () => T): T {
+  return contextStorage.run({ identity }, fn);
 }
 
 export function getRequestContext(): RequestContext | undefined {
-  return requestContextStorage.getStore();
+  const context = contextStorage.getStore();
+  return context?.requestId === undefined ? undefined : context;
 }
 
 export function getCallerIdentity(): CallerIdentity | undefined {
-  return requestContextStorage.getStore()?.identity;
+  return contextStorage.getStore()?.identity;
 }

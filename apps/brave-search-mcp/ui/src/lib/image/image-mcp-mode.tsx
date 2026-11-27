@@ -1,4 +1,4 @@
-import type { ContentBlock } from '@modelcontextprotocol/sdk/types.js';
+import type { ContentBlock } from '@modelcontextprotocol/client';
 import type { WidgetProps } from '../../widget-props';
 import type { ContextImage } from './types';
 import { useCallback, useRef, useState } from 'react';

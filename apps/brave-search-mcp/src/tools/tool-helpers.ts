@@ -1,7 +1,7 @@
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { AuthSource, TransportKind } from '../auth/identity-context.js';
+import type { CallToolResult } from '@modelcontextprotocol/server';
+import type { AuthSource, RequestContext, TransportKind } from '../auth/identity-context.js';
 import { z } from 'zod';
-import { createRequestContext, getRequestContext } from '../auth/identity-context.js';
+import { createRequestContext, getCallerIdentity, getRequestContext, runWithRequestContext } from '../auth/identity-context.js';
 
 export type ToolLogLevel
   = 'error'
@@ -259,17 +259,22 @@ export function buildToolErrorResult(
   };
 }
 
-export async function executeTool<TInput>({
+export function executeTool<TInput>(options: ExecuteToolOptions<TInput>): Promise<CallToolResult> {
+  // Stdio supplies a connection identity. Nested fallback calls share the tool's request context.
+  const requestContext = getRequestContext() ?? createRequestContext(getCallerIdentity() ?? { transport: 'stdio', authSource: 'none' });
+  return runWithRequestContext(requestContext, () => executeToolWithContext(options, requestContext));
+}
+
+async function executeToolWithContext<TInput>({
   toolName,
   input,
   executeCore,
   buildErrorResult,
   interceptors,
   isFallback = false,
-}: ExecuteToolOptions<TInput>): Promise<CallToolResult> {
+}: ExecuteToolOptions<TInput>, requestContext: RequestContext): Promise<CallToolResult> {
   const startedAtMs = Date.now();
   const frozenInput = Object.freeze({ ...(input as Record<string, unknown>) }) as Readonly<Record<string, unknown>>;
-  const requestContext = getRequestContext() ?? createRequestContext({ transport: 'stdio', authSource: 'none' });
   const context: ToolInterceptorContext = {
     toolName,
     input: frozenInput,

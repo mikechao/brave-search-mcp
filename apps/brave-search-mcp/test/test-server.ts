@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
  * Test server entry point with MockBraveSearch.
- * Used for integration testing with MCPJam SDK without making real API calls.
+ * Used for integration testing with an MCP client pinned to 2026-07-28 and no live API calls.
  *
  * Usage:
  *   node .test-build/test-server.js
  *   node .test-build/test-server.js --http
  */
 
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/server';
 import type { BraveSearch } from 'brave-search';
 import process from 'node:process';
 import { resolveRuntimeConfig } from '../src/config-loader.js';
@@ -39,7 +39,7 @@ function createServer(): McpServer {
 const http = process.argv.includes('--http');
 
 startServer(createServer, http, {
-  allowedHosts: runtimeConfig.featureConfig.server.allowedHosts,
+  ...runtimeConfig.featureConfig.server,
   auth: runtimeConfig.featureConfig.auth,
 }).catch((error) => {
   console.error('Failed to start test MCP server:', error);

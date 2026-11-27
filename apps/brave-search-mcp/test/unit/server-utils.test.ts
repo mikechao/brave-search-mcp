@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getRequestContext } from '../../src/auth/identity-context.js';
+import { getCallerIdentity, getRequestContext } from '../../src/auth/identity-context.js';
 import { OAUTH_PROTECTED_RESOURCE_METADATA_PATH } from '../../src/auth/oauth-resource-server.js';
 import { startServer, startStdioServer, startStreamableHttpServer } from '../../src/server-utils.js';
 import { createJwtFixtureToken, JWT_FIXTURE_AUDIENCE, JWT_FIXTURE_SUBJECT, jwtFixtureJwks } from '../helpers/jwt-fixtures.js';
@@ -16,29 +16,10 @@ import {
 } from '../helpers/oauth-fixtures.js';
 
 const mockState = vi.hoisted(() => {
-  const stdioCtorMock = vi.fn();
-  const stdioInstances: unknown[] = [];
-  class MockStdioServerTransport {
-    constructor() {
-      stdioCtorMock();
-      stdioInstances.push(this);
-    }
-  }
-
-  const webStandardCtorMock = vi.fn();
-  const webStandardInstances: Array<{
-    handleRequest: ReturnType<typeof vi.fn>;
-    close: ReturnType<typeof vi.fn>;
-  }> = [];
-  class MockWebStandardStreamableHTTPServerTransport {
-    handleRequest = vi.fn().mockResolvedValue(new Response('ok'));
-    close = vi.fn().mockResolvedValue(undefined);
-
-    constructor(options: unknown) {
-      webStandardCtorMock(options);
-      webStandardInstances.push(this);
-    }
-  }
+  const serveStdioMock = vi.fn();
+  const createMcpHandlerMock = vi.fn();
+  const httpFetchMock = vi.fn();
+  const closeMcpHandlerMock = vi.fn();
 
   // Capture the route handler registered via app.all('/mcp', ...)
   let mcpHandler: ((c: any) => Promise<Response>) | undefined;
@@ -92,12 +73,10 @@ const mockState = vi.hoisted(() => {
   });
 
   return {
-    stdioCtorMock,
-    stdioInstances,
-    MockStdioServerTransport,
-    webStandardCtorMock,
-    webStandardInstances,
-    MockWebStandardStreamableHTTPServerTransport,
+    serveStdioMock,
+    createMcpHandlerMock,
+    httpFetchMock,
+    closeMcpHandlerMock,
     MockHono,
     honoUseMock,
     honoGetMock,
@@ -115,17 +94,15 @@ const mockState = vi.hoisted(() => {
   };
 });
 
-vi.mock('@modelcontextprotocol/sdk/server/stdio.js', () => {
-  return {
-    StdioServerTransport: mockState.MockStdioServerTransport,
-  };
-});
+vi.mock('@modelcontextprotocol/server/stdio', () => ({
+  serveStdio: mockState.serveStdioMock,
+  StdioServerTransport: class {},
+}));
 
-vi.mock('@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js', () => {
-  return {
-    WebStandardStreamableHTTPServerTransport: mockState.MockWebStandardStreamableHTTPServerTransport,
-  };
-});
+vi.mock(import('@modelcontextprotocol/server'), async importOriginal => ({
+  ...await importOriginal(),
+  createMcpHandler: mockState.createMcpHandlerMock,
+}));
 
 vi.mock('hono', () => {
   return {
@@ -270,8 +247,16 @@ describe('server-utils', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockState.stdioInstances.length = 0;
-    mockState.webStandardInstances.length = 0;
+    mockState.serveStdioMock.mockImplementation((factory: () => unknown) => factory());
+    mockState.httpFetchMock.mockReset().mockResolvedValue(new Response('ok'));
+    mockState.closeMcpHandlerMock.mockResolvedValue(undefined);
+    mockState.createMcpHandlerMock.mockImplementation((factory: () => unknown) => ({
+      fetch: (request: Request) => {
+        factory();
+        return mockState.httpFetchMock(request);
+      },
+      close: mockState.closeMcpHandlerMock,
+    }));
     mockState.resetMcpHandler();
     mockState.resetMetadataHandler();
     mockState.resetMiddlewareHandlers();
@@ -294,39 +279,36 @@ describe('server-utils', () => {
     vi.restoreAllMocks();
   });
 
-  it('startStdioServer connects server with stdio transport', async () => {
-    let seenRequestContext = getRequestContext();
+  it('startStdioServer starts strict stdio in the caller context', async () => {
+    let seenIdentity = getCallerIdentity();
     const server = createServerLike();
-    server.connect.mockImplementation(async () => {
-      seenRequestContext = getRequestContext();
+    const createServer = vi.fn(() => {
+      seenIdentity = getCallerIdentity();
+      expect(getRequestContext()).toBeUndefined();
+      return server as never;
     });
-    const createServer = vi.fn(() => server as never);
 
     await startStdioServer(createServer);
 
     expect(createServer).toHaveBeenCalledTimes(1);
-    expect(mockState.stdioCtorMock).toHaveBeenCalledTimes(1);
-    expect(server.connect).toHaveBeenCalledWith(mockState.stdioInstances[0]);
-    expect(seenRequestContext).toMatchObject({
-      identity: { transport: 'stdio', authSource: 'stdio-process' },
-      requestId: expect.any(String),
-    });
+    expect(mockState.serveStdioMock).toHaveBeenCalledWith(createServer, expect.objectContaining({
+      legacy: 'reject',
+      transport: expect.any(Object),
+    }));
+    expect(seenIdentity).toEqual({ transport: 'stdio', authSource: 'stdio-process' });
   });
 
   it('startStdioServer uses callerId from auth options', async () => {
-    let seenRequestContext = getRequestContext();
+    let seenIdentity = getCallerIdentity();
     const server = createServerLike();
-    server.connect.mockImplementation(async () => {
-      seenRequestContext = getRequestContext();
+    const createServer = vi.fn(() => {
+      seenIdentity = getCallerIdentity();
+      return server as never;
     });
-    const createServer = vi.fn(() => server as never);
 
     await startStdioServer(createServer, { auth: { callerId: 'ops-session-1' } });
 
-    expect(seenRequestContext).toMatchObject({
-      identity: { transport: 'stdio', authSource: 'stdio-env', callerId: 'ops-session-1' },
-      requestId: expect.any(String),
-    });
+    expect(seenIdentity).toEqual({ transport: 'stdio', authSource: 'stdio-env', callerId: 'ops-session-1' });
   });
 
   it('startServer routes to stdio by default', async () => {
@@ -336,7 +318,7 @@ describe('server-utils', () => {
     await startServer(createServer);
 
     expect(createServer).toHaveBeenCalledTimes(1);
-    expect(server.connect).toHaveBeenCalledTimes(1);
+    expect(mockState.serveStdioMock).toHaveBeenCalledTimes(1);
     expect(mockState.serveMock).not.toHaveBeenCalled();
   });
 
@@ -374,10 +356,10 @@ describe('server-utils', () => {
 
     let seenRequestContext = getRequestContext();
     const server = createServerLike();
-    server.connect.mockImplementation(async () => {
+    const createServer = vi.fn(() => {
       seenRequestContext = getRequestContext();
+      return server as never;
     });
-    const createServer = vi.fn(() => server as never);
     const signalHandlers = new Map<string, () => void>();
     const processOnSpy = vi.spyOn(process, 'on').mockImplementation(((event: string, cb: () => void) => {
       signalHandlers.set(event, cb);
@@ -399,11 +381,7 @@ describe('server-utils', () => {
     expect(processOnSpy).toHaveBeenCalledWith('SIGINT', expect.any(Function));
     expect(processOnSpy).toHaveBeenCalledWith('SIGTERM', expect.any(Function));
 
-    // Invoke the /mcp route handler
-    // Create a mock Hono context with AbortController for lifecycle testing
-    const abortController = new AbortController();
-    const mockContext = createMockContext();
-    mockContext.req.raw = new Request('http://localhost:4567/mcp', { method: 'POST', signal: abortController.signal });
+    const mockContext = createMockContext({}, 'http://localhost:4567/mcp');
 
     await runMcpRequest(mockContext);
 
@@ -412,26 +390,13 @@ describe('server-utils', () => {
       identity: { transport: 'http', authSource: 'none' },
       requestId: expect.any(String),
     });
-    expect(mockState.webStandardCtorMock).toHaveBeenCalledWith({
-      sessionIdGenerator: undefined,
-    });
-    const transport = mockState.webStandardInstances[0];
-    expect(server.connect).toHaveBeenCalledWith(transport as never);
-    expect(transport.handleRequest).toHaveBeenCalledWith(mockContext.req.raw);
+    expect(mockState.createMcpHandlerMock).toHaveBeenCalledWith(createServer, { legacy: 'reject' });
+    expect(mockState.httpFetchMock).toHaveBeenCalledWith(mockContext.req.raw);
+    expect(mockState.closeMcpHandlerMock).not.toHaveBeenCalled();
 
-    // Cleanup should NOT have been called yet (deferred to client disconnect)
-    expect(transport.close).not.toHaveBeenCalled();
-    expect(server.close).not.toHaveBeenCalled();
-
-    // Simulate client disconnect
-    abortController.abort();
-    await Promise.resolve();
-    expect(transport.close).toHaveBeenCalledTimes(1);
-    expect(server.close).toHaveBeenCalledTimes(1);
-
-    // Test shutdown signal
     signalHandlers.get('SIGINT')?.();
-    expect(mockState.mockHttpServer.close).toHaveBeenCalledTimes(1);
+    expect(mockState.closeMcpHandlerMock).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(mockState.mockHttpServer.close).toHaveBeenCalledTimes(1));
     expect(exitSpy).toHaveBeenCalledWith(0);
   });
 
@@ -470,10 +435,9 @@ describe('server-utils', () => {
   });
 
   it('startStreamableHttpServer returns 500 JSON when request handling throws', async () => {
-    const error = new Error('connect failed');
-    const server = createServerLike({
-      connect: vi.fn().mockRejectedValue(error),
-    });
+    const error = new Error('request failed');
+    mockState.httpFetchMock.mockRejectedValueOnce(error);
+    const server = createServerLike();
     const createServer = vi.fn(() => server as never);
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(process, 'on').mockReturnValue(process);
@@ -496,6 +460,7 @@ describe('server-utils', () => {
   });
 
   it('uses the resolved allowedHosts option for host-header protection', async () => {
+    process.env.HOST = '0.0.0.0';
     process.env.ALLOWED_HOSTS = 'ignored.example.com';
     const server = createServerLike();
     const createServer = vi.fn(() => server as never);
@@ -503,30 +468,43 @@ describe('server-utils', () => {
 
     await startStreamableHttpServer(createServer, { allowedHosts: ['localhost'] });
 
-    const middlewares = mockState.getMiddlewareHandlers();
-    expect(middlewares).toHaveLength(3);
+    const denied = await runMcpRequest(createMockContext({ Host: 'evil.example.com:3001' }));
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toEqual({ error: 'Forbidden: invalid Host header' });
+    expect(mockState.httpFetchMock).not.toHaveBeenCalled();
+    const allowed = await runMcpRequest(createMockContext({ Host: 'localhost:3001', Origin: 'https://browser.example.com' }));
+    expect(allowed.status).toBe(200);
+  });
 
-    const hostGuard = middlewares[1];
-    const next = vi.fn().mockResolvedValue(undefined);
-    const allowedContext = {
-      req: {
-        header: vi.fn((name: string) => name === 'host' ? 'localhost:3001' : undefined),
-      },
-      json: vi.fn(),
-    };
-    const deniedContext = {
-      req: {
-        header: vi.fn((name: string) => name === 'host' ? 'evil.example.com:3001' : undefined),
-      },
-      json: vi.fn((body: any, status?: number) => new Response(JSON.stringify(body), { status: status ?? 200 })),
-    };
+  it('validates Origin on loopback bindings before dispatching MCP requests', async () => {
+    process.env.HOST = '127.0.0.1';
+    vi.spyOn(process, 'on').mockReturnValue(process);
+    await startStreamableHttpServer(() => createServerLike() as never);
 
-    await hostGuard(allowedContext, next);
-    expect(next).toHaveBeenCalledTimes(1);
+    const denied = await runMcpRequest(createMockContext({ Host: 'localhost:3001', Origin: 'https://evil.example.com' }));
+    expect(denied.status).toBe(403);
+    expect(mockState.httpFetchMock).not.toHaveBeenCalled();
+    const allowed = await runMcpRequest(createMockContext({ Host: 'localhost:3001', Origin: 'http://localhost:8080' }));
+    expect(allowed.status).toBe(200);
+  });
 
-    const response = await hostGuard(deniedContext, next);
-    expect(deniedContext.json).toHaveBeenCalledWith({ error: 'Forbidden: invalid Host header' }, 403);
-    expect(response).toBeInstanceOf(Response);
+  it('accepts an authenticated browser Origin with a mixed-case allowlist entry', async () => {
+    process.env.HOST = '127.0.0.1';
+    vi.spyOn(process, 'on').mockReturnValue(process);
+    await startStreamableHttpServer(() => createServerLike() as never, {
+      allowedHosts: ['mcp.example.com'],
+      allowedOrigins: ['Browser.Example.com'],
+      auth: { httpApiKey: 'test-http-key' },
+    });
+
+    const headers = { Host: 'mcp.example.com', Origin: 'https://browser.example.com', Authorization: 'Bearer test-http-key' };
+    const wrongHost = await runMcpRequest(createMockContext({ ...headers, Host: 'browser.example.com' }));
+    expect(wrongHost.status).toBe(403);
+    expect(await wrongHost.json()).toEqual({ error: 'Forbidden: invalid Host header' });
+    const wrongOrigin = await runMcpRequest(createMockContext({ ...headers, Origin: 'https://mcp.example.com' }));
+    expect(wrongOrigin.status).toBe(403);
+    expect(mockState.httpFetchMock).not.toHaveBeenCalled();
+    expect((await runMcpRequest(createMockContext(headers))).status).toBe(200);
   });
 
   it('returns 401 with bearer challenge when authorization is missing', async () => {
@@ -541,8 +519,7 @@ describe('server-utils', () => {
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toBe('Bearer realm="brave-search-mcp"');
     expect(createServer).not.toHaveBeenCalled();
-    expect(mockState.webStandardCtorMock).not.toHaveBeenCalled();
-    expect(server.connect).not.toHaveBeenCalled();
+    expect(mockState.httpFetchMock).not.toHaveBeenCalled();
   });
 
   it('serves OAuth protected resource metadata when OAuth auth is configured', async () => {
@@ -596,8 +573,7 @@ describe('server-utils', () => {
       `Bearer realm="brave-search-mcp", resource_metadata="http://localhost:3001${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}"`,
     );
     expect(createServer).not.toHaveBeenCalled();
-    expect(mockState.webStandardCtorMock).not.toHaveBeenCalled();
-    expect(server.connect).not.toHaveBeenCalled();
+    expect(mockState.httpFetchMock).not.toHaveBeenCalled();
   });
 
   it('fails startup before serving when JWT auth JWKS loading fails', async () => {
@@ -633,17 +609,16 @@ describe('server-utils', () => {
     expect(wrongKeyResponse.status).toBe(401);
     expect(wrongKeyResponse.headers.get('www-authenticate')).toBe('Bearer realm="brave-search-mcp"');
     expect(createServer).not.toHaveBeenCalled();
-    expect(mockState.webStandardCtorMock).not.toHaveBeenCalled();
-    expect(server.connect).not.toHaveBeenCalled();
+    expect(mockState.httpFetchMock).not.toHaveBeenCalled();
   });
 
   it('propagates hashed caller identity for authenticated HTTP requests', async () => {
     let seenRequestContext = getRequestContext();
     const server = createServerLike();
-    server.connect.mockImplementation(async () => {
+    const createServer = vi.fn(() => {
       seenRequestContext = getRequestContext();
+      return server as never;
     });
-    const createServer = vi.fn(() => server as never);
     vi.spyOn(process, 'on').mockReturnValue(process);
 
     await startStreamableHttpServer(createServer, { auth: { httpApiKey: 'test-http-key' } });
@@ -660,17 +635,16 @@ describe('server-utils', () => {
       },
       requestId: expect.any(String),
     });
-    expect(server.connect).toHaveBeenCalledTimes(1);
-    expect(mockState.webStandardInstances[0].handleRequest).toHaveBeenCalledTimes(1);
+    expect(mockState.httpFetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('propagates JWT caller identity for authenticated HTTP requests', async () => {
     let seenRequestContext = getRequestContext();
     const server = createServerLike();
-    server.connect.mockImplementation(async () => {
+    const createServer = vi.fn(() => {
       seenRequestContext = getRequestContext();
+      return server as never;
     });
-    const createServer = vi.fn(() => server as never);
     vi.spyOn(process, 'on').mockReturnValue(process);
     const token = await createJwtFixtureToken({ scope: 'search:read tools:list' });
 
@@ -702,10 +676,10 @@ describe('server-utils', () => {
     installOAuthJwksFetchMock();
     let seenRequestContext = getRequestContext();
     const server = createServerLike();
-    server.connect.mockImplementation(async () => {
+    const createServer = vi.fn(() => {
       seenRequestContext = getRequestContext();
+      return server as never;
     });
-    const createServer = vi.fn(() => server as never);
     vi.spyOn(process, 'on').mockReturnValue(process);
     const token = await createOAuthAccessToken();
 
@@ -760,8 +734,7 @@ describe('server-utils', () => {
       `Bearer realm="brave-search-mcp", resource_metadata="http://localhost:3001${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}"`,
     );
     expect(createServer).not.toHaveBeenCalled();
-    expect(mockState.webStandardCtorMock).not.toHaveBeenCalled();
-    expect(server.connect).not.toHaveBeenCalled();
+    expect(mockState.httpFetchMock).not.toHaveBeenCalled();
   });
 
   it('returns 401 for invalid JWT bearer tokens before request handling starts', async () => {
@@ -784,8 +757,7 @@ describe('server-utils', () => {
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toBe('Bearer realm="brave-search-mcp"');
     expect(createServer).not.toHaveBeenCalled();
-    expect(mockState.webStandardCtorMock).not.toHaveBeenCalled();
-    expect(server.connect).not.toHaveBeenCalled();
+    expect(mockState.httpFetchMock).not.toHaveBeenCalled();
   });
 
   it('does not fall back to static API key auth when JWT auth is also configured', async () => {
@@ -808,8 +780,7 @@ describe('server-utils', () => {
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toBe('Bearer realm="brave-search-mcp"');
     expect(createServer).not.toHaveBeenCalled();
-    expect(mockState.webStandardCtorMock).not.toHaveBeenCalled();
-    expect(server.connect).not.toHaveBeenCalled();
+    expect(mockState.httpFetchMock).not.toHaveBeenCalled();
   });
 
   it('does not fall back to JWT auth when OAuth introspection is also configured', async () => {
@@ -850,8 +821,7 @@ describe('server-utils', () => {
 
     expect(response.status).toBe(401);
     expect(createServer).not.toHaveBeenCalled();
-    expect(mockState.webStandardCtorMock).not.toHaveBeenCalled();
-    expect(server.connect).not.toHaveBeenCalled();
+    expect(mockState.httpFetchMock).not.toHaveBeenCalled();
   });
 
   it('does not fall back to static API key auth when OAuth auth is also configured', async () => {
@@ -875,7 +845,6 @@ describe('server-utils', () => {
 
     expect(response.status).toBe(401);
     expect(createServer).not.toHaveBeenCalled();
-    expect(mockState.webStandardCtorMock).not.toHaveBeenCalled();
-    expect(server.connect).not.toHaveBeenCalled();
+    expect(mockState.httpFetchMock).not.toHaveBeenCalled();
   });
 });

@@ -1,11 +1,13 @@
+import type { CallToolResult, StandardSchemaWithJSON } from '@modelcontextprotocol/server';
 import type { FeatureConfig } from './config-loader.js';
-import type { LocalWebFallbackExecutor, ToolInterceptor, ToolLogger } from './tools/tool-helpers.js';
+import type { LocalWebFallbackExecutor, ToolInterceptor } from './tools/tool-helpers.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { McpServer } from '@modelcontextprotocol/server';
 import { BraveSearch } from 'brave-search';
 import packageJson from '../package.json' with { type: 'json' };
 import { createDefaultFeatureConfig } from './config-loader.js';
+import { logMcpMessage, withMcpLogger } from './mcp-logging.js';
 import { loadPolicyRulesSync } from './policy-loader.js';
 import { registerUiSearchTools } from './server-ui.js';
 import { AuditLoggingInterceptor } from './tools/AuditLoggingInterceptor.js';
@@ -31,8 +33,8 @@ const READ_ONLY_TOOL_ANNOTATIONS = {
 interface StandardToolRegistrationTarget {
   name: string;
   description: string;
-  inputSchema: unknown;
-  execute: (input: never) => Promise<unknown>;
+  inputSchema: StandardSchemaWithJSON;
+  execute: (input: never) => Promise<CallToolResult>;
 }
 
 interface ServerTools {
@@ -77,7 +79,7 @@ export class BraveMcpServer {
 
     const braveSearch = braveSearchInstance ?? new BraveSearch(braveSearchApiKey);
     this.featureConfig = featureConfig;
-    const log: ToolLogger = this.log.bind(this);
+    const log = logMcpMessage;
     const activeInterceptors = this.buildInterceptors();
 
     // Keep tool creation inline so the server's main wiring stays easy to scan.
@@ -150,7 +152,6 @@ export class BraveMcpServer {
       registerUiSearchTools({
         server: this.server,
         distDir: DIST_DIR,
-        log: this.log.bind(this),
         annotations: READ_ONLY_TOOL_ANNOTATIONS,
         tools: {
           image: this.tools.image,
@@ -185,24 +186,14 @@ export class BraveMcpServer {
       tool.name,
       {
         description: tool.description,
-        inputSchema: tool.inputSchema as never,
+        inputSchema: tool.inputSchema,
         annotations: READ_ONLY_TOOL_ANNOTATIONS,
       },
-      tool.execute.bind(tool) as never,
+      (input, context) => withMcpLogger(context, () => tool.execute(input as never)),
     );
   }
 
   public get serverInstance(): McpServer {
     return this.server;
-  }
-
-  public log(
-    message: string,
-    level: 'error' | 'debug' | 'info' | 'notice' | 'warning' | 'critical' | 'alert' | 'emergency' = 'info',
-  ): void {
-    this.server.server.sendLoggingMessage({
-      level,
-      data: message,
-    });
   }
 }
