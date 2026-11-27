@@ -4,8 +4,8 @@ Thank you for your interest in contributing! This guide covers the development w
 
 ## Prerequisites
 
-- **Node.js 20+** (CI uses Node 24)
-- **pnpm** - Install with `npm install -g pnpm`
+- **Node.js 24** is recommended for development and used in CI. The published server declares Node.js 20.19.0 or newer.
+- **pnpm 12.23.0**. Install with `npm install -g pnpm@12.23.0`.
 - **Brave Search API Key** - [Get one here](https://api.search.brave.com/app/keys)
 
 ## Monorepo Structure
@@ -40,7 +40,7 @@ brave-search-mcp/
    pnpm install
    ```
 
-   > If pnpm blocks esbuild postinstall, run `pnpm approve-builds` and allow `esbuild`.
+   The workspace approves the `esbuild` and `@swc/core` install scripts in `pnpm-workspace.yaml`.
 
 3. **Build all packages**
 
@@ -284,7 +284,7 @@ Only `apps/brave-search-mcp` is published to npm. The `brave-search` SDK is bund
 1. **Create a changeset**
 
    ```bash
-   pnpm changeset
+   pnpm -C apps/brave-search-mcp exec changeset
    ```
 
    Select `brave-search-mcp` and choose the appropriate version bump (patch/minor/major).

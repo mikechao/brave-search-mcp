@@ -1,6 +1,6 @@
 .git
 .agent
-node_modules
+**/node_modules
 .pnpm-store
 .turbo
 **/dist

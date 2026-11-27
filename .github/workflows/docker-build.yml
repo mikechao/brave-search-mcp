@@ -19,9 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v2
-        with:
-          version: 10.30.1
+      - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -34,24 +32,29 @@ jobs:
         working-directory: apps/brave-search-mcp
       - name: Build Docker image
         run: docker build -t brave-search-mcp:test -f apps/brave-search-mcp/Dockerfile .
-      - name: Simulate pre-fix failure without .dockerignore
+      - name: Verify .dockerignore excludes workspace node_modules
         run: |
           set -euo pipefail
           tmpdir="$(mktemp -d)"
-          tar -cf - . | tar -xf - -C "$tmpdir"
-          rm -f "$tmpdir/.dockerignore"
-          mkdir -p "$tmpdir/node_modules"
-          printf 'layoutVersion: 5\n' > "$tmpdir/node_modules/.modules.yaml"
+          trap 'rm -rf "$tmpdir"' EXIT
+          context="$tmpdir/context"
+          modules=(node_modules apps/brave-search-mcp/node_modules packages/brave-search/node_modules)
+          for path in "${modules[@]}"; do
+            mkdir -p "$context/$path"
+            touch "$context/$path/.modules.yaml"
+          done
+          cp .dockerignore "$context/.dockerignore"
+          touch "$context/package.json"
 
-          if docker build -t brave-search-mcp:expect-fail -f "$tmpdir/apps/brave-search-mcp/Dockerfile" "$tmpdir"; then
-            echo "Expected docker build to fail without .dockerignore"
-            exit 1
-          fi
-      - name: Verify .dockerignore fixes synthetic node_modules context
-        run: |
-          set -euo pipefail
-          tmpdir="$(mktemp -d)"
-          tar -cf - . | tar -xf - -C "$tmpdir"
-          mkdir -p "$tmpdir/node_modules"
-          printf 'layoutVersion: 5\n' > "$tmpdir/node_modules/.modules.yaml"
-          docker build -t brave-search-mcp:test-synthetic -f "$tmpdir/apps/brave-search-mcp/Dockerfile" "$tmpdir"
+          docker build --output "type=local,dest=$tmpdir/output" -f - "$context" <<'DOCKERFILE'
+          FROM scratch
+          COPY . /
+          DOCKERFILE
+
+          test -f "$tmpdir/output/package.json"
+          for path in "${modules[@]}"; do
+            if [ -e "$tmpdir/output/$path" ]; then
+              echo "$path was included in the Docker build context" >&2
+              exit 1
+            fi
+          done

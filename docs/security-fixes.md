@@ -1,10 +1,8 @@
-## lodash@4.17,23 installed to fix
-https://github.com/mikechao/brave-search-mcp/security/dependabot/25
+## Lodash override
 
-it's a transitive dependencies from @openai/apps-sdk-ui@0.2.1
- The fix is the pnpm override in root package.json
-   "pnpm": {
-    "overrides": {
-      "lodash": "^4.17.23"
-    }
-  }
+The workspace pins affected versions of Lodash, a transitive dependency of `@openai/apps-sdk-ui`, to 4.18.0 in `pnpm-workspace.yaml`. [Dependabot alert](https://github.com/mikechao/brave-search-mcp/security/dependabot/25)
+
+```yaml
+overrides:
+  lodash@<=4.17.23: 4.18.0
+```
