@@ -6,6 +6,7 @@ node_modules
 dist
 build
 .turbo
+.vercel/
 
 # Environment variables
 .env
