@@ -1,3 +1,4 @@
+import type { Plugin } from 'vite';
 import path from 'node:path';
 import process from 'node:process';
 import preact from '@preact/preset-vite';
@@ -15,9 +16,15 @@ const srcDir = path.resolve(rootDir, 'src');
 const inputPath = path.isAbsolute(INPUT) ? INPUT : path.resolve(rootDir, INPUT);
 const reactShimPath = path.resolve(srcDir, 'shims/react-compat.js');
 
+const singleFile = viteSingleFile() as Plugin;
+if (typeof singleFile.generateBundle === 'function') {
+  // Resolve Vite's preload markers before singlefile inlines and removes the chunks.
+  singleFile.generateBundle = { order: 'post', handler: singleFile.generateBundle };
+}
+
 export default defineConfig({
   root: rootDir,
-  plugins: [preact({ reactAliasesEnabled: false }), viteSingleFile()],
+  plugins: [preact({ reactAliasesEnabled: false }), singleFile],
   resolve: {
     alias: [
       { find: 'react-dom/test-utils', replacement: 'preact/test-utils' },
