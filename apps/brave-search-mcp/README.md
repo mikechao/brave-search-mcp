@@ -269,6 +269,14 @@ For URL audiences, configure the identity provider to issue the public `/mcp` UR
 
 After the identity provider issues the scopes your clients need, set `requiredScopes = ["search:read"]` in the `[auth.oauth]` table or set `BRAVE_MCP_OAUTH_REQUIRED_SCOPES=search:read`. Scope enforcement requires a configured audience or canonical resource URL. The server advertises the required scopes in discovery and challenges. Valid credentials missing a required scope receive HTTP `403 insufficient_scope`. Omit the setting or use an empty TOML array to leave scope enforcement off.
 
+### Vercel
+
+Set the Vercel project root to `apps/brave-search-mcp` and include workspace files outside the root so the build can compile the shared Brave Search SDK. Enable `ENABLE_EXPERIMENTAL_COREPACK=1` in the project to use the pnpm version pinned by the workspace. The included configuration routes `/mcp` and both OAuth protected-resource metadata paths to the Node Function. [Vercel monorepo settings](https://vercel.com/docs/monorepos) · [Vercel package managers](https://vercel.com/docs/package-managers)
+
+Set `BRAVE_API_KEY`, `BRAVE_MCP_REQUIRE_AUTH=true`, and the settings for your chosen HTTP authentication mechanism. Set `ALLOWED_HOSTS` to the hostnames clients use to reach the function and `ALLOWED_ORIGINS` if you want to restrict browser origins. For OAuth, set `BRAVE_MCP_OAUTH_RESOURCE_URL` to the public HTTPS `/mcp` URL. Set `BRAVE_MCP_UI=true` to serve widget resources.
+
+On a preview deployment, check that an unauthenticated `/mcp` request reaches the MCP bearer challenge with your Deployment Protection settings. For OAuth, check both metadata URLs and sign in with the intended client. Use the same client to call a tool and read a widget resource if UI mode is enabled.
+
 ### Usage with ChatGPT
 
 The Brave Search MCP Server can be used with the web UI of ChatGPT. It takes a few steps.

@@ -1,0 +1,27 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "builds": [
+    {
+      "src": "api/mcp.mjs",
+      "use": "@vercel/node",
+      "config": {
+        "includeFiles": "dist/ui/**"
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "^(/mcp|/\\.well-known/oauth-protected-resource(?:/mcp)?)$",
+      "dest": "/api/mcp.mjs",
+      "transforms": [
+        {
+          "type": "request.headers",
+          "op": "set",
+          "target": { "key": "x-brave-mcp-route" },
+          "args": "$1"
+        }
+      ]
+    }
+  ]
+}

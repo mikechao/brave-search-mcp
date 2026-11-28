@@ -197,6 +197,27 @@ describe('authentication on /mcp', () => {
     expect(braveSearch.webSearch).not.toHaveBeenCalled();
   });
 
+  it('checks Host on discovery and Origin on MCP before handling preflight', async () => {
+    const fetchRequest = await startHttp({ oauth: canonicalOAuth });
+    for (const url of [mcpUrl, metadataUrl, canonicalMetadataUrl]) {
+      const response = await fetchRequest(new Request(url, {
+        method: 'OPTIONS',
+        headers: { Host: 'untrusted.example.com', Origin: browserOrigin },
+      }));
+      expect(response.status).toBe(403);
+      expect(response.headers.has('access-control-allow-origin')).toBe(false);
+    }
+
+    const headers = { Host: mcpUrl.host, Origin: 'https://untrusted.example.com' };
+    const preflight = await fetchRequest(new Request(mcpUrl, { method: 'OPTIONS', headers }));
+    expect(preflight.status).toBe(403);
+    expect(preflight.headers.has('access-control-allow-origin')).toBe(false);
+    const discovery = await fetchRequest(new Request(canonicalMetadataUrl, { headers }));
+    expect(discovery.status).toBe(200);
+    expect(discovery.headers.get('access-control-allow-origin')).toBe('*');
+    expect(braveSearch.webSearch).not.toHaveBeenCalled();
+  });
+
   it('publishes identical canonical protected-resource documents through a proxy', async () => {
     const fetchRequest = await startHttp({ oauth: { ...canonicalOAuth, requiredScopes: ['search:read'] } });
     const headers = requestHeaders();

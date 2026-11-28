@@ -12,7 +12,7 @@ export function validateTransportAuthConfig(auth: AuthConfig, isHttp: boolean, w
   if (isHttp) {
     if (auth.requireAuth && !hasHttpAuthMechanism(auth)) {
       throw new Error(
-        'Error: BRAVE_MCP_REQUIRE_AUTH=true requires one of auth.httpApiKey, auth.jwt, or auth.oauth when --http is used',
+        'Error: BRAVE_MCP_REQUIRE_AUTH=true requires one of auth.httpApiKey, auth.jwt, or auth.oauth in HTTP mode',
       );
     }
     if (auth.oauth) {

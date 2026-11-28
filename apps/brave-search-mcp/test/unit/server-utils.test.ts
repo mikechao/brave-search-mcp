@@ -21,53 +21,10 @@ const mockState = vi.hoisted(() => {
   const httpFetchMock = vi.fn();
   const closeMcpHandlerMock = vi.fn();
 
-  // Capture the route handler registered via app.all('/mcp', ...)
-  let mcpHandler: ((c: any) => Promise<Response>) | undefined;
-  let metadataHandler: ((c: any) => Response | Promise<Response>) | undefined;
-  const middlewareHandlers: Array<(c: any, next: () => Promise<void>) => Promise<unknown>> = [];
-  const honoUseMock = vi.fn((_path: string, handler: (c: any, next: () => Promise<void>) => Promise<unknown>) => {
-    middlewareHandlers.push(handler);
-  });
-  const honoGetMock = vi.fn((path: string, handler: (c: any) => Response | Promise<Response>) => {
-    if (path === OAUTH_PROTECTED_RESOURCE_METADATA_PATH) {
-      metadataHandler = handler;
-    }
-  });
-  const honoAllMock = vi.fn((path: string, handler: (c: any) => Promise<Response>) => {
-    if (path === '/mcp') {
-      mcpHandler = handler;
-    }
-  });
-  const honoFetchMock = vi.fn();
-
-  const mockHonoInstance = {
-    use: honoUseMock,
-    get: honoGetMock,
-    all: honoAllMock,
-    fetch: honoFetchMock,
-  };
-
-  class MockHono {
-    use = honoUseMock;
-    get = honoGetMock;
-    all = honoAllMock;
-    fetch = honoFetchMock;
-    constructor() {
-      Object.assign(this, mockHonoInstance);
-    }
-  }
-
-  const corsMock = vi.fn(() => vi.fn(async (_c: unknown, next: () => Promise<void>) => {
-    await next();
-  }));
-
-  let _serveCallback: (() => void) | undefined;
   const mockHttpServer = {
     close: vi.fn((cb?: () => void) => cb?.()),
   };
-  const serveMock = vi.fn((options: any, callback?: () => void) => {
-    _serveCallback = callback;
-    // Call callback immediately to simulate server start
+  const serveMock = vi.fn((_options: { fetch: (request: Request) => Promise<Response>; port: number; hostname: string }, callback?: () => void) => {
     callback?.();
     return mockHttpServer;
   });
@@ -77,20 +34,8 @@ const mockState = vi.hoisted(() => {
     createMcpHandlerMock,
     httpFetchMock,
     closeMcpHandlerMock,
-    MockHono,
-    honoUseMock,
-    honoGetMock,
-    honoAllMock,
-    honoFetchMock,
-    corsMock,
     serveMock,
     mockHttpServer,
-    getMcpHandler: () => mcpHandler,
-    getMetadataHandler: () => metadataHandler,
-    getMiddlewareHandlers: () => [...middlewareHandlers],
-    resetMcpHandler: () => { mcpHandler = undefined; },
-    resetMetadataHandler: () => { metadataHandler = undefined; },
-    resetMiddlewareHandlers: () => { middlewareHandlers.length = 0; },
   };
 });
 
@@ -104,18 +49,6 @@ vi.mock(import('@modelcontextprotocol/server'), async importOriginal => ({
   createMcpHandler: mockState.createMcpHandlerMock,
 }));
 
-vi.mock('hono', () => {
-  return {
-    Hono: mockState.MockHono,
-  };
-});
-
-vi.mock('hono/cors', () => {
-  return {
-    cors: mockState.corsMock,
-  };
-});
-
 vi.mock('@hono/node-server', () => {
   return {
     serve: mockState.serveMock,
@@ -127,17 +60,6 @@ interface ServerLike {
   close: ReturnType<typeof vi.fn>;
 }
 
-interface MockContext {
-  req: {
-    raw: Request;
-    header: (name: string) => string | undefined;
-    url: string;
-  };
-  get: (key: string) => unknown;
-  set: (key: string, value: unknown) => void;
-  json: (body: any, status?: number) => Response;
-}
-
 function createServerLike(overrides?: Partial<ServerLike>): ServerLike {
   return {
     connect: vi.fn().mockResolvedValue(undefined),
@@ -146,66 +68,18 @@ function createServerLike(overrides?: Partial<ServerLike>): ServerLike {
   };
 }
 
-function createMockContext(
+function createMcpRequest(
   headers: Record<string, string> = {},
   requestUrl: string = 'http://localhost:3001/mcp',
-): MockContext {
-  const normalizedHeaders = new Headers(headers);
-  const values = new Map<string, unknown>();
-  return {
-    req: {
-      raw: new Request(requestUrl, { method: 'POST', headers: normalizedHeaders }),
-      header: (name: string) => normalizedHeaders.get(name) ?? undefined,
-      url: requestUrl,
-    },
-    get: (key: string) => values.get(key),
-    set: (key: string, value: unknown) => {
-      values.set(key, value);
-    },
-    json: (body: any, status?: number) => new Response(JSON.stringify(body), { status: status ?? 200 }),
-  };
+): Request {
+  return new Request(requestUrl, { method: 'POST', headers });
 }
 
-async function runMcpRequest(context: MockContext): Promise<Response> {
-  const middlewares = mockState.getMiddlewareHandlers();
-  const handler = mockState.getMcpHandler();
-  if (!handler) {
-    throw new TypeError('Expected /mcp route handler');
-  }
-  const routeHandler = handler;
-
-  async function dispatch(index: number): Promise<Response> {
-    if (index >= middlewares.length) {
-      return routeHandler(context);
-    }
-
-    const middleware = middlewares[index];
-    let nextCalled = false;
-    const response = await middleware(context, async () => {
-      nextCalled = true;
-      return undefined;
-    });
-
-    if (response instanceof Response) {
-      return response;
-    }
-
-    if (!nextCalled) {
-      return dispatch(index + 1);
-    }
-
-    return dispatch(index + 1);
-  }
-
-  return dispatch(0);
-}
-
-async function runMetadataRequest(context: MockContext): Promise<Response> {
-  const handler = mockState.getMetadataHandler();
-  if (!handler) {
-    throw new TypeError('Expected OAuth metadata route handler');
-  }
-  return await handler(context);
+async function fetchHttp(request: Request): Promise<Response> {
+  const listener = mockState.serveMock.mock.lastCall?.[0];
+  if (!listener)
+    throw new TypeError('Expected the HTTP listener to start');
+  return listener.fetch(request);
 }
 
 function createJsonResponse(body: unknown, status: number = 200): Response {
@@ -257,9 +131,6 @@ describe('server-utils', () => {
       },
       close: mockState.closeMcpHandlerMock,
     }));
-    mockState.resetMcpHandler();
-    mockState.resetMetadataHandler();
-    mockState.resetMiddlewareHandlers();
 
     restoreEnvVar('PORT', originalPort);
     restoreEnvVar('HOST', originalHost);
@@ -351,7 +222,7 @@ describe('server-utils', () => {
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
-  it('startStreamableHttpServer configures app and handles request lifecycle', async () => {
+  it('startStreamableHttpServer passes the Web handler to the listener and shuts down', async () => {
     process.env.PORT = '4567';
 
     let seenRequestContext = getRequestContext();
@@ -369,11 +240,6 @@ describe('server-utils', () => {
 
     await startStreamableHttpServer(createServer);
 
-    // Verify cors middleware was registered
-    expect(mockState.corsMock).toHaveBeenCalledTimes(1);
-    expect(mockState.honoUseMock).toHaveBeenCalled();
-
-    // Verify serve was called with correct port
     expect(mockState.serveMock).toHaveBeenCalledWith(
       expect.objectContaining({ port: 4567 }),
       expect.any(Function),
@@ -381,9 +247,9 @@ describe('server-utils', () => {
     expect(processOnSpy).toHaveBeenCalledWith('SIGINT', expect.any(Function));
     expect(processOnSpy).toHaveBeenCalledWith('SIGTERM', expect.any(Function));
 
-    const mockContext = createMockContext({}, 'http://localhost:4567/mcp');
+    const request = createMcpRequest({}, 'http://localhost:4567/mcp');
 
-    await runMcpRequest(mockContext);
+    await fetchHttp(request);
 
     expect(createServer).toHaveBeenCalledTimes(1);
     expect(seenRequestContext).toMatchObject({
@@ -391,7 +257,7 @@ describe('server-utils', () => {
       requestId: expect.any(String),
     });
     expect(mockState.createMcpHandlerMock).toHaveBeenCalledWith(createServer, { legacy: 'reject' });
-    expect(mockState.httpFetchMock).toHaveBeenCalledWith(mockContext.req.raw);
+    expect(mockState.httpFetchMock).toHaveBeenCalledWith(request);
     expect(mockState.closeMcpHandlerMock).not.toHaveBeenCalled();
 
     signalHandlers.get('SIGINT')?.();
@@ -443,20 +309,16 @@ describe('server-utils', () => {
     vi.spyOn(process, 'on').mockReturnValue(process);
 
     await startStreamableHttpServer(createServer);
-    const mockContext = createMockContext();
-    mockContext.json = vi.fn((body: any, status?: number) => new Response(JSON.stringify(body), { status: status ?? 200 }));
-
-    const _response = await runMcpRequest(mockContext);
+    const response = await fetchHttp(createMcpRequest());
 
     expect(consoleErrorSpy).toHaveBeenCalledWith('MCP error:', error);
-    expect(mockContext.json).toHaveBeenCalledWith(
-      {
-        jsonrpc: '2.0',
-        error: { code: -32603, message: 'Internal server error' },
-        id: null,
-      },
-      500,
-    );
+    expect(response.status).toBe(500);
+    expect(response.headers.get('access-control-allow-origin')).toBe('*');
+    await expect(response.json()).resolves.toEqual({
+      jsonrpc: '2.0',
+      error: { code: -32603, message: 'Internal server error' },
+      id: null,
+    });
   });
 
   it('uses the resolved allowedHosts option for host-header protection', async () => {
@@ -468,11 +330,11 @@ describe('server-utils', () => {
 
     await startStreamableHttpServer(createServer, { allowedHosts: ['localhost'] });
 
-    const denied = await runMcpRequest(createMockContext({ Host: 'evil.example.com:3001' }));
+    const denied = await fetchHttp(createMcpRequest({ Host: 'evil.example.com:3001' }));
     expect(denied.status).toBe(403);
     expect(await denied.json()).toEqual({ error: 'Forbidden: invalid Host header' });
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
-    const allowed = await runMcpRequest(createMockContext({ Host: 'localhost:3001', Origin: 'https://browser.example.com' }));
+    const allowed = await fetchHttp(createMcpRequest({ Host: 'localhost:3001', Origin: 'https://browser.example.com' }));
     expect(allowed.status).toBe(200);
   });
 
@@ -481,10 +343,10 @@ describe('server-utils', () => {
     vi.spyOn(process, 'on').mockReturnValue(process);
     await startStreamableHttpServer(() => createServerLike() as never);
 
-    const denied = await runMcpRequest(createMockContext({ Host: 'localhost:3001', Origin: 'https://evil.example.com' }));
+    const denied = await fetchHttp(createMcpRequest({ Host: 'localhost:3001', Origin: 'https://evil.example.com' }));
     expect(denied.status).toBe(403);
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
-    const allowed = await runMcpRequest(createMockContext({ Host: 'localhost:3001', Origin: 'http://localhost:8080' }));
+    const allowed = await fetchHttp(createMcpRequest({ Host: 'localhost:3001', Origin: 'http://localhost:8080' }));
     expect(allowed.status).toBe(200);
   });
 
@@ -498,13 +360,16 @@ describe('server-utils', () => {
     });
 
     const headers = { Host: 'mcp.example.com', Origin: 'https://browser.example.com', Authorization: 'Bearer test-http-key' };
-    const wrongHost = await runMcpRequest(createMockContext({ ...headers, Host: 'browser.example.com' }));
+    const wrongHost = await fetchHttp(createMcpRequest({ ...headers, Host: 'browser.example.com' }));
     expect(wrongHost.status).toBe(403);
     expect(await wrongHost.json()).toEqual({ error: 'Forbidden: invalid Host header' });
-    const wrongOrigin = await runMcpRequest(createMockContext({ ...headers, Origin: 'https://mcp.example.com' }));
+    const wrongOrigin = await fetchHttp(createMcpRequest({ ...headers, Origin: 'https://mcp.example.com' }));
     expect(wrongOrigin.status).toBe(403);
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
-    expect((await runMcpRequest(createMockContext(headers))).status).toBe(200);
+    const accepted = await fetchHttp(createMcpRequest(headers));
+    expect(accepted.status).toBe(200);
+    expect(accepted.headers.get('access-control-allow-origin')).toBe('*');
+    expect(accepted.headers.get('access-control-expose-headers')).toBe('WWW-Authenticate');
   });
 
   it('returns 401 with bearer challenge when authorization is missing', async () => {
@@ -514,7 +379,7 @@ describe('server-utils', () => {
 
     await startStreamableHttpServer(createServer, { auth: { httpApiKey: 'test-http-key' } });
 
-    const response = await runMcpRequest(createMockContext());
+    const response = await fetchHttp(createMcpRequest());
 
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toContain('Bearer error="invalid_token"');
@@ -538,8 +403,8 @@ describe('server-utils', () => {
       },
     });
 
-    const response = await runMetadataRequest(
-      createMockContext({}, `http://localhost:3001${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}`),
+    const response = await fetchHttp(
+      new Request(`http://localhost:3001${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}`),
     );
 
     expect(response.status).toBe(200);
@@ -566,7 +431,7 @@ describe('server-utils', () => {
       },
     });
 
-    const response = await runMcpRequest(createMockContext());
+    const response = await fetchHttp(createMcpRequest());
 
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toContain(
@@ -601,8 +466,8 @@ describe('server-utils', () => {
 
     await startStreamableHttpServer(createServer, { auth: { httpApiKey: 'test-http-key' } });
 
-    const malformedResponse = await runMcpRequest(createMockContext({ Authorization: 'Basic nope' }));
-    const wrongKeyResponse = await runMcpRequest(createMockContext({ Authorization: 'Bearer wrong-key' }));
+    const malformedResponse = await fetchHttp(createMcpRequest({ Authorization: 'Basic nope' }));
+    const wrongKeyResponse = await fetchHttp(createMcpRequest({ Authorization: 'Bearer wrong-key' }));
 
     expect(malformedResponse.status).toBe(401);
     expect(malformedResponse.headers.get('www-authenticate')).toContain('Bearer error="invalid_token"');
@@ -623,8 +488,8 @@ describe('server-utils', () => {
 
     await startStreamableHttpServer(createServer, { auth: { httpApiKey: 'test-http-key' } });
 
-    const context = createMockContext({ Authorization: 'Bearer test-http-key' });
-    const response = await runMcpRequest(context);
+    const request = createMcpRequest({ Authorization: 'Bearer test-http-key' });
+    const response = await fetchHttp(request);
 
     expect(response.status).toBe(200);
     expect(createServer).toHaveBeenCalledTimes(1);
@@ -636,7 +501,7 @@ describe('server-utils', () => {
       },
       requestId: expect.any(String),
     });
-    expect(mockState.httpFetchMock).toHaveBeenCalledExactlyOnceWith(context.req.raw, {
+    expect(mockState.httpFetchMock).toHaveBeenCalledExactlyOnceWith(request, {
       authInfo: {
         token: 'test-http-key',
         clientId: 'ed9b6e4af4a465ee9ca2baab14bc5f6702227e46cb529978bebf9b81239c8e3c',
@@ -665,7 +530,7 @@ describe('server-utils', () => {
       },
     });
 
-    const response = await runMcpRequest(createMockContext({ Authorization: `Bearer ${token}` }));
+    const response = await fetchHttp(createMcpRequest({ Authorization: `Bearer ${token}` }));
 
     expect(response.status).toBe(200);
     expect(createServer).toHaveBeenCalledTimes(1);
@@ -701,7 +566,7 @@ describe('server-utils', () => {
       },
     });
 
-    const response = await runMcpRequest(createMockContext({ Authorization: `Bearer ${token}` }));
+    const response = await fetchHttp(createMcpRequest({ Authorization: `Bearer ${token}` }));
 
     expect(response.status).toBe(200);
     expect(createServer).toHaveBeenCalledTimes(1);
@@ -735,7 +600,7 @@ describe('server-utils', () => {
       },
     });
 
-    const response = await runMcpRequest(createMockContext({ Authorization: `Bearer ${wrongIssuerToken}` }));
+    const response = await fetchHttp(createMcpRequest({ Authorization: `Bearer ${wrongIssuerToken}` }));
 
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toContain(
@@ -760,7 +625,7 @@ describe('server-utils', () => {
       },
     });
 
-    const response = await runMcpRequest(createMockContext({ Authorization: `Bearer ${wrongAudienceToken}` }));
+    const response = await fetchHttp(createMcpRequest({ Authorization: `Bearer ${wrongAudienceToken}` }));
 
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toContain('Bearer error="invalid_token"');
@@ -783,7 +648,7 @@ describe('server-utils', () => {
       },
     });
 
-    const response = await runMcpRequest(createMockContext({ Authorization: 'Bearer legacy-api-key' }));
+    const response = await fetchHttp(createMcpRequest({ Authorization: 'Bearer legacy-api-key' }));
 
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toContain('Bearer error="invalid_token"');
@@ -825,7 +690,7 @@ describe('server-utils', () => {
       },
     });
 
-    const response = await runMcpRequest(createMockContext({ Authorization: `Bearer ${validJwt}` }));
+    const response = await fetchHttp(createMcpRequest({ Authorization: `Bearer ${validJwt}` }));
 
     expect(response.status).toBe(401);
     expect(createServer).not.toHaveBeenCalled();
@@ -849,7 +714,7 @@ describe('server-utils', () => {
       },
     });
 
-    const response = await runMcpRequest(createMockContext({ Authorization: 'Bearer legacy-api-key' }));
+    const response = await fetchHttp(createMcpRequest({ Authorization: 'Bearer legacy-api-key' }));
 
     expect(response.status).toBe(401);
     expect(createServer).not.toHaveBeenCalled();

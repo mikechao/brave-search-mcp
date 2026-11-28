@@ -1,0 +1,110 @@
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { afterEach, expect, it, vi } from 'vitest';
+import { TOOL_NAMES } from '../../src/tool-catalog.js';
+import handler from '../../src/vercel.js';
+import vercelConfig from '../../vercel.json';
+import { jwtFixtureJwks } from '../helpers/jwt-fixtures.js';
+import {
+  buildOAuthAuthorizationServerMetadata,
+  createOAuthAccessToken,
+  OAUTH_FIXTURE_DISCOVERY_PATH,
+  OAUTH_FIXTURE_ISSUER,
+  OAUTH_FIXTURE_JWKS_URI,
+} from '../helpers/oauth-fixtures.js';
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+it('fails closed on startup and serves discovery, authenticated tools, and widgets through rewritten URLs', async () => {
+  vi.stubEnv('BRAVE_MCP_CONFIG', undefined);
+  vi.stubEnv('BRAVE_API_KEY', 'fixture-brave-key');
+  vi.stubEnv('BRAVE_MCP_REQUIRE_AUTH', 'true');
+  vi.stubEnv('BRAVE_MCP_HTTP_API_KEY', undefined);
+  vi.stubEnv('BRAVE_MCP_JWKS_URI', undefined);
+  vi.stubEnv('BRAVE_MCP_OAUTH_ISSUER', undefined);
+  vi.stubEnv('BRAVE_MCP_OAUTH_AUDIENCE', undefined);
+  vi.stubEnv('BRAVE_MCP_UI', 'true');
+  vi.stubEnv('ALLOWED_HOSTS', 'mcp.example.com');
+  const startupError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const mcpUrl = new URL('https://mcp.example.com/mcp');
+  const browserHeaders = { Host: mcpUrl.host, Origin: 'https://browser.example.com' };
+  const fetchRewritten = (request: Request) => {
+    const { src, dest, transforms: [transform] } = vercelConfig.routes[0];
+    const url = new URL(request.url);
+    const route = new RegExp(src);
+    expect(url.pathname).toMatch(route);
+    const headers = new Headers(request.headers);
+    headers.set(transform.target.key, url.pathname.replace(route, transform.args));
+    url.pathname = dest;
+    return handler.fetch(new Request(url, new Request(request, { headers })));
+  };
+
+  const failedStartup = await fetchRewritten(new Request(mcpUrl, { headers: browserHeaders }));
+  expect(failedStartup.status).toBe(500);
+  await expect(failedStartup.json()).resolves.toEqual({ error: 'server_error' });
+  expect(startupError).toHaveBeenCalledWith(
+    'MCP startup error:',
+    expect.objectContaining({ message: expect.stringContaining('BRAVE_MCP_REQUIRE_AUTH=true requires one of') }),
+  );
+
+  vi.stubEnv('BRAVE_MCP_OAUTH_ISSUER', OAUTH_FIXTURE_ISSUER);
+  vi.stubEnv('BRAVE_MCP_OAUTH_RESOURCE_URL', mcpUrl.href);
+  vi.stubEnv('BRAVE_MCP_OAUTH_REQUIRED_SCOPES', 'search:read');
+  const search = vi.fn(() => Response.json({ query: { original: 'fixture query' }, web: { results: [] } }));
+  const upstream = vi.fn(async (input: RequestInfo | URL) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.href === `${OAUTH_FIXTURE_ISSUER}${OAUTH_FIXTURE_DISCOVERY_PATH}`)
+      return Response.json(buildOAuthAuthorizationServerMetadata());
+    if (url.href === OAUTH_FIXTURE_JWKS_URI)
+      return Response.json(jwtFixtureJwks);
+    if (url.origin === 'https://api.search.brave.com' && url.pathname === '/res/v1/web/search')
+      return search();
+    throw new Error(`Unexpected fixture request to ${url.href}`);
+  });
+  vi.stubGlobal('fetch', upstream);
+
+  const metadataPath = '/.well-known/oauth-protected-resource';
+  const paths = [metadataPath, `${metadataPath}/mcp`];
+  const [challenge, ...discovery] = await Promise.all([
+    fetchRewritten(new Request(mcpUrl, { method: 'POST', headers: browserHeaders })),
+    ...paths.map(path => fetchRewritten(new Request(new URL(path, mcpUrl), { headers: browserHeaders }))),
+  ]);
+  expect(challenge.status).toBe(401);
+  expect(challenge.headers.get('www-authenticate')).toContain(`resource_metadata="${new URL(paths[1], mcpUrl).href}"`);
+  expect(challenge.headers.get('access-control-expose-headers')).toBe('WWW-Authenticate');
+  for (const response of discovery) {
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      resource: mcpUrl.href,
+      authorization_servers: [OAUTH_FIXTURE_ISSUER],
+      scopes_supported: ['search:read'],
+    });
+  }
+  expect(upstream).toHaveBeenCalledTimes(2);
+  expect(search).not.toHaveBeenCalled();
+
+  const token = await createOAuthAccessToken({ audience: mcpUrl.href });
+  const client = new Client(
+    { name: 'vercel-test', version: '1.0.0' },
+    { versionNegotiation: { mode: { pin: '2026-07-28' } } },
+  );
+  try {
+    await client.connect(new StreamableHTTPClientTransport(mcpUrl, {
+      requestInit: { headers: { ...browserHeaders, Authorization: `Bearer ${token}` } },
+      fetch: (url, init) => fetchRewritten(new Request(url, init)),
+    }));
+    const result = await client.callTool({ name: TOOL_NAMES.web, arguments: { query: 'fixture query' } });
+    expect(result.isError).not.toBe(true);
+    expect(search).toHaveBeenCalledOnce();
+    const { resources } = await client.listResources();
+    expect(resources.length).toBeGreaterThan(0);
+    const widget = await client.readResource({ uri: resources[0].uri });
+    expect(widget.contents[0]).toMatchObject({ text: expect.stringContaining('<!doctype html>') });
+  }
+  finally {
+    await client.close();
+  }
+});

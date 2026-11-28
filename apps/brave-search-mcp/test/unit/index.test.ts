@@ -186,7 +186,7 @@ describe('index entrypoint', () => {
     await importIndexModule();
 
     expect(consoleErrorSpy).toHaveBeenCalledWith(
-      'Error: BRAVE_MCP_REQUIRE_AUTH=true requires one of auth.httpApiKey, auth.jwt, or auth.oauth when --http is used',
+      'Error: BRAVE_MCP_REQUIRE_AUTH=true requires one of auth.httpApiKey, auth.jwt, or auth.oauth in HTTP mode',
     );
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(mockState.startServerMock).not.toHaveBeenCalled();
