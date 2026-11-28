@@ -168,7 +168,7 @@ function readAndParseToml(configPath: string): ConfigTable {
   }
   catch (error) {
     if (error instanceof TomlError)
-      throw new Error(`Config file error: invalid TOML in "${configPath}": ${error.message}`);
+      throw new Error(`Config file error: invalid TOML in "${configPath}" at line ${error.line}, column ${error.column}`);
     throw error;
   }
 
@@ -205,19 +205,19 @@ function resolveFeatureConfigFromEnv(env: NodeJS.ProcessEnv): FeatureConfig {
 
 function buildAuthConfigFromEnv(env: NodeJS.ProcessEnv): AuthConfig {
   const auth: AuthConfig = {};
-  const httpApiKey = normalizeOptionalString(env.BRAVE_MCP_HTTP_API_KEY);
+  const httpApiKey = env.BRAVE_MCP_HTTP_API_KEY;
   const requireAuth = parseOptionalEnvBoolean(env.BRAVE_MCP_REQUIRE_AUTH);
   const callerId = normalizeOptionalString(env.BRAVE_MCP_CALLER_ID);
   const jwksUri = normalizeOptionalString(env.BRAVE_MCP_JWKS_URI);
   const jwtAudience = normalizeOptionalString(env.BRAVE_MCP_AUTH_AUDIENCE);
-  const clockSkewSeconds = parseOptionalEnvNonNegativeInteger(env.BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS);
+  const clockSkewSeconds = parseEnvJwtClockSkewSeconds(env.BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS);
   const oauthIssuer = normalizeOptionalString(env.BRAVE_MCP_OAUTH_ISSUER);
   const oauthAudience = normalizeOptionalString(env.BRAVE_MCP_OAUTH_AUDIENCE);
   const oauthClientId = normalizeOptionalString(env.BRAVE_MCP_OAUTH_CLIENT_ID);
   const oauthClientSecret = normalizeOptionalString(env.BRAVE_MCP_OAUTH_CLIENT_SECRET);
   const oauthVerifyStrategy = parseOptionalVerifyStrategy(env.BRAVE_MCP_OAUTH_VERIFY_STRATEGY);
 
-  if (httpApiKey)
+  if (httpApiKey !== undefined)
     auth.httpApiKey = httpApiKey;
   if (requireAuth !== undefined)
     auth.requireAuth = requireAuth;
@@ -263,16 +263,20 @@ function validateAuthConfig(table: ConfigTable | undefined, path: string): AuthC
 
   const jwtTable = readOptionalTable(table, 'jwt', path);
   const oauthTable = readOptionalTable(table, 'oauth', path);
+  // Preserve the credential so the selected verifier can validate it as configured.
+  const httpApiKey = table.httpApiKey;
+  if (httpApiKey !== undefined && typeof httpApiKey !== 'string')
+    throw new TypeError(`Config error: ${path}.httpApiKey must be a string`);
 
   return {
-    httpApiKey: validateOptionalString(table.httpApiKey, `${path}.httpApiKey`),
+    httpApiKey,
     requireAuth: validateOptionalBoolean(table.requireAuth, `${path}.requireAuth`),
     callerId: validateOptionalString(table.callerId, `${path}.callerId`),
     jwt: jwtTable
       ? {
           jwksUri: validateRequiredString(jwtTable.jwksUri, `${path}.jwt.jwksUri`),
           audience: validateOptionalString(jwtTable.audience, `${path}.jwt.audience`),
-          clockSkewSeconds: validateOptionalNonNegativeInteger(jwtTable.clockSkewSeconds, `${path}.jwt.clockSkewSeconds`),
+          clockSkewSeconds: validateOptionalJwtClockSkewSeconds(jwtTable.clockSkewSeconds, `${path}.jwt.clockSkewSeconds`),
         }
       : undefined,
     oauth: oauthTable
@@ -477,10 +481,10 @@ function parseEnvNonNegativeIntegerOrZero(value: string | undefined): number {
   return Number(value);
 }
 
-function parseOptionalEnvNonNegativeInteger(value: string | undefined): number | undefined {
+function parseEnvJwtClockSkewSeconds(value: string | undefined): number | undefined {
   if (!value || !/^\d+$/.test(value))
     return undefined;
-  return Number(value);
+  return validateOptionalJwtClockSkewSeconds(Number(value), 'BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS');
 }
 
 function parseOptionalVerifyStrategy(value: string | undefined): 'jwks' | 'introspect' | undefined {
@@ -540,10 +544,12 @@ function validatePositiveInteger(value: unknown, path: string): number {
   return value as number;
 }
 
-function validateOptionalNonNegativeInteger(value: unknown, path: string): number | undefined {
+function validateOptionalJwtClockSkewSeconds(value: unknown, path: string): number | undefined {
   if (value === undefined)
     return undefined;
-  return validateNonNegativeInteger(value, path);
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
+    throw new Error(`Config error: ${path} must be a non-negative safe integer`);
+  return value;
 }
 
 function validateNonNegativeIntegerWithDefault(value: unknown, path: string, defaultValue: number): number {
@@ -589,7 +595,7 @@ function maskFeatureConfig(featureConfig: FeatureConfig): unknown {
   return {
     auth: {
       ...featureConfig.auth,
-      httpApiKey: featureConfig.auth.httpApiKey ? SECRET_MASK : undefined,
+      httpApiKey: featureConfig.auth.httpApiKey !== undefined ? SECRET_MASK : undefined,
       oauth: featureConfig.auth.oauth
         ? {
             ...featureConfig.auth.oauth,

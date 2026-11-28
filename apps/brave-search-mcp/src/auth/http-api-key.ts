@@ -1,33 +1,32 @@
-import type { CallerIdentity } from './identity-context.js';
-import { Buffer } from 'node:buffer';
+import type { OAuthTokenVerifier } from '@modelcontextprotocol/server';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { parseBearerToken } from './bearer-token.js';
+import { validateHeaderValue } from 'node:http';
+import { invalidBearerToken, NON_EXPIRING_AUTH_DEADLINE } from './bearer-token.js';
 
-export function resolveAuthenticatedHttpIdentity(
-  configuredApiKey: string,
-  authorizationHeader: string | undefined,
-): CallerIdentity | undefined {
-  const presentedApiKey = parseBearerToken(authorizationHeader);
-  if (!presentedApiKey || !keysMatch(presentedApiKey, configuredApiKey))
-    return undefined;
+export function validateHttpApiKey(apiKey: string): void {
+  if (!apiKey || /[\s,]/.test(apiKey))
+    throw new Error('HTTP auth startup error: auth.httpApiKey (BRAVE_MCP_HTTP_API_KEY) must be non-empty and must not contain whitespace or commas');
+
+  try {
+    validateHeaderValue('Authorization', apiKey);
+  }
+  catch {
+    throw new Error('HTTP auth startup error: auth.httpApiKey (BRAVE_MCP_HTTP_API_KEY) contains characters that cannot be sent in an HTTP header');
+  }
+}
+
+export function createHttpApiKeyVerifier(configuredApiKey: string): OAuthTokenVerifier {
+  validateHttpApiKey(configuredApiKey);
+  const configuredDigest = createHash('sha256').update(configuredApiKey).digest();
+  const clientId = configuredDigest.toString('hex');
 
   return {
-    transport: 'http',
-    authSource: 'http-api-key',
-    callerId: hashCallerId(configuredApiKey),
+    async verifyAccessToken(token) {
+      const presentedDigest = createHash('sha256').update(token).digest();
+      if (!timingSafeEqual(presentedDigest, configuredDigest))
+        throw invalidBearerToken();
+
+      return { token, clientId, scopes: [], expiresAt: NON_EXPIRING_AUTH_DEADLINE };
+    },
   };
-}
-
-function keysMatch(presentedApiKey: string, configuredApiKey: string): boolean {
-  if (presentedApiKey.length !== configuredApiKey.length)
-    return false;
-
-  return timingSafeEqual(
-    Buffer.from(presentedApiKey),
-    Buffer.from(configuredApiKey),
-  );
-}
-
-function hashCallerId(apiKey: string): string {
-  return createHash('sha256').update(apiKey).digest('hex');
 }

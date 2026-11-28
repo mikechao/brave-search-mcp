@@ -158,6 +158,8 @@ When `BRAVE_MCP_CONFIG` is not set, these feature env vars are supported:
 - `ALLOWED_ORIGINS` (HTTP mode only): Comma-separated list of browser hostnames allowed in the Origin header for `/mcp`. For example, `ALLOWED_ORIGINS=browser.example.com` allows a browser client at `https://browser.example.com` to connect to an MCP endpoint on a different hostname.
   - Use bare hostnames. Origin matching ignores scheme and port.
   - When unset, loopback bindings allow browser origins on loopback hostnames and other bindings keep open CORS. A configured list replaces the default. Requests without an Origin header are handled by the Host and authentication policies.
+- `BRAVE_MCP_REQUIRE_AUTH` (HTTP mode only): `true` requires an HTTP authentication mechanism at startup. A configured mechanism always protects `/mcp`.
+- `BRAVE_MCP_HTTP_API_KEY` (HTTP mode only): Static bearer key for incoming MCP requests. Use a key without whitespace or commas. `BRAVE_API_KEY` authenticates the server to Brave Search.
 - `BRAVE_MCP_POLICY_FILE`: JSON policy file path.
 - `BRAVE_MCP_POLICY_REDACT`: `true` to redact matched text instead of blocking it.
 - `BRAVE_MCP_REQUEST_LIMIT`: Positive integer request cap. The usage count persists across tool calls in a stdio connection. Persistence across HTTP requests is pending.
@@ -248,6 +250,14 @@ To run the built local entrypoint in file mode:
 pnpm -C apps/brave-search-mcp run build
 BRAVE_API_KEY="your_key_here" BRAVE_MCP_CONFIG="$PWD/apps/brave-search-mcp/test/fixtures/config.valid.toml" node apps/brave-search-mcp/dist/index.js --http
 ```
+
+### HTTP authentication responses
+
+When multiple HTTP mechanisms are configured, the server selects OAuth first, JWT second, and the static key third. The selected mechanism alone verifies requests. Send a single `Authorization: Bearer <token>` header on `/mcp` requests.
+
+When static-key auth is selected, startup now fails for an explicitly empty key or a key containing whitespace, commas, or characters that HTTP headers cannot carry. Earlier versions ignored an empty `BRAVE_MCP_HTTP_API_KEY` and trimmed surrounding whitespace from configured keys. For anonymous HTTP, unset the variable or omit `auth.httpApiKey` from TOML, and leave other auth mechanisms and the auth startup requirement unset. `--check-config` applies the static key format check offline when the key would be selected for HTTP.
+
+Missing or rejected credentials return HTTP `401` with an `invalid_token` JSON error and a `WWW-Authenticate: Bearer` challenge. OAuth challenges include `resource_metadata` for discovery. Allowed browser origins can read the challenge through CORS. Provider failures, such as an unavailable JWKS or introspection endpoint, return a generic `500 server_error`.
 
 ### Usage with ChatGPT
 

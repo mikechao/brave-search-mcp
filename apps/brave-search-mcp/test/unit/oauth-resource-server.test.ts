@@ -1,10 +1,11 @@
 import type { JWK } from 'jose';
+import { OAuthErrorCode } from '@modelcontextprotocol/server';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildOAuthProtectedResourceMetadata,
-  buildOAuthUnauthorizedHeaders,
-  createOAuthIdentityResolver,
+  createOAuthTokenVerifier,
+  getOAuthProtectedResourceMetadataUrl,
   OAUTH_PROTECTED_RESOURCE_METADATA_PATH,
 } from '../../src/auth/oauth-resource-server.js';
 import { jwtFixtureJwks } from '../helpers/jwt-fixtures.js';
@@ -34,7 +35,7 @@ describe('oauth resource server auth helper', () => {
     vi.restoreAllMocks();
   });
 
-  it('loads authorization server metadata and JWKS at startup and maps token subject to caller identity', async () => {
+  it('loads authorization server metadata and JWKS at startup and returns the verified subject and scopes', async () => {
     globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = toUrlString(input);
       if (url === `${OAUTH_FIXTURE_ISSUER}${OAUTH_FIXTURE_DISCOVERY_PATH}`) {
@@ -46,17 +47,15 @@ describe('oauth resource server auth helper', () => {
       throw new Error(`Unexpected fetch ${url}`);
     });
 
-    const resolveIdentity = await createOAuthIdentityResolver({
+    const verifier = await createOAuthTokenVerifier({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
       verifyStrategy: 'jwks',
     });
     const token = await createOAuthAccessToken();
 
-    await expect(resolveIdentity(`Bearer ${token}`)).resolves.toEqual({
-      transport: 'http',
-      authSource: 'oauth',
-      callerId: OAUTH_FIXTURE_SUBJECT,
+    await expect(verifier.verifyAccessToken(token)).resolves.toMatchObject({
+      clientId: OAUTH_FIXTURE_SUBJECT,
       scopes: ['search:read', 'tools:list'],
     });
   });
@@ -87,7 +86,7 @@ describe('oauth resource server auth helper', () => {
       throw new Error(`Unexpected fetch ${url}`);
     });
 
-    const resolveIdentity = await createOAuthIdentityResolver({
+    const verifier = await createOAuthTokenVerifier({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
       verifyStrategy: 'jwks',
@@ -100,10 +99,8 @@ describe('oauth resource server auth helper', () => {
       .setIssuer(OAUTH_FIXTURE_ISSUER)
       .sign(nextKeyPair.privateKey);
 
-    await expect(resolveIdentity(`Bearer ${rotatedToken}`)).resolves.toEqual({
-      transport: 'http',
-      authSource: 'oauth',
-      callerId: OAUTH_FIXTURE_SUBJECT,
+    await expect(verifier.verifyAccessToken(rotatedToken)).resolves.toMatchObject({
+      clientId: OAUTH_FIXTURE_SUBJECT,
       scopes: ['search:read', 'tools:list'],
     });
     expect(jwksRequestCount).toBeGreaterThanOrEqual(2);
@@ -121,16 +118,15 @@ describe('oauth resource server auth helper', () => {
       throw new Error(`Unexpected fetch ${url}`);
     });
 
-    const resolveIdentity = await createOAuthIdentityResolver({
+    const verifier = await createOAuthTokenVerifier({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
       verifyStrategy: 'jwks',
     });
     const token = await createOAuthAccessToken();
 
-    await expect(resolveIdentity(`Bearer ${token}`)).resolves.toMatchObject({
-      authSource: 'oauth',
-      callerId: OAUTH_FIXTURE_SUBJECT,
+    await expect(verifier.verifyAccessToken(token)).resolves.toMatchObject({
+      clientId: OAUTH_FIXTURE_SUBJECT,
     });
   });
 
@@ -153,16 +149,15 @@ describe('oauth resource server auth helper', () => {
       throw new Error(`Unexpected fetch ${url}`);
     });
 
-    const resolveIdentity = await createOAuthIdentityResolver({
+    const verifier = await createOAuthTokenVerifier({
       issuer: pathIssuer,
       audience: OAUTH_FIXTURE_AUDIENCE,
       verifyStrategy: 'jwks',
     });
     const token = await createOAuthAccessToken({ issuer: pathIssuer });
 
-    await expect(resolveIdentity(`Bearer ${token}`)).resolves.toMatchObject({
-      authSource: 'oauth',
-      callerId: OAUTH_FIXTURE_SUBJECT,
+    await expect(verifier.verifyAccessToken(token)).resolves.toMatchObject({
+      clientId: OAUTH_FIXTURE_SUBJECT,
     });
   });
 
@@ -176,7 +171,7 @@ describe('oauth resource server auth helper', () => {
       throw new Error(`Unexpected fetch ${url}`);
     });
 
-    const resolveIdentity = await createOAuthIdentityResolver({
+    const verifier = await createOAuthTokenVerifier({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
       verifyStrategy: 'jwks',
@@ -185,7 +180,7 @@ describe('oauth resource server auth helper', () => {
       issuer: 'http://127.0.0.1:4999',
     });
 
-    await expect(resolveIdentity(`Bearer ${wrongIssuerToken}`)).resolves.toBeUndefined();
+    await expect(verifier.verifyAccessToken(wrongIssuerToken)).rejects.toMatchObject({ code: OAuthErrorCode.InvalidToken });
   });
 
   it('supports RFC 7662 introspection with client authentication', async () => {
@@ -207,7 +202,7 @@ describe('oauth resource server auth helper', () => {
       throw new Error(`Unexpected fetch ${url}`);
     });
 
-    const resolveIdentity = await createOAuthIdentityResolver({
+    const verifier = await createOAuthTokenVerifier({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
       clientId: 'client-123',
@@ -215,10 +210,8 @@ describe('oauth resource server auth helper', () => {
       verifyStrategy: 'introspect',
     });
 
-    await expect(resolveIdentity(`Bearer ${token}`)).resolves.toEqual({
-      transport: 'http',
-      authSource: 'oauth',
-      callerId: OAUTH_FIXTURE_SUBJECT,
+    await expect(verifier.verifyAccessToken(token)).resolves.toMatchObject({
+      clientId: OAUTH_FIXTURE_SUBJECT,
       scopes: ['search:read', 'tools:list'],
     });
   });
@@ -235,7 +228,7 @@ describe('oauth resource server auth helper', () => {
       throw new Error(`Unexpected fetch ${url}`);
     });
 
-    await expect(createOAuthIdentityResolver({
+    await expect(createOAuthTokenVerifier({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
       clientId: 'client-123',
@@ -264,7 +257,7 @@ describe('oauth resource server auth helper', () => {
       throw new Error(`Unexpected fetch ${url}`);
     });
 
-    const resolveIdentity = await createOAuthIdentityResolver({
+    const verifier = await createOAuthTokenVerifier({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
       clientId: 'client-123',
@@ -272,11 +265,11 @@ describe('oauth resource server auth helper', () => {
       verifyStrategy: 'introspect',
     });
 
-    await expect(resolveIdentity(`Bearer ${token}`)).resolves.toBeUndefined();
-    await expect(resolveIdentity(`Bearer ${token}`)).resolves.toBeUndefined();
+    await expect(verifier.verifyAccessToken(token)).rejects.toMatchObject({ code: OAuthErrorCode.InvalidToken });
+    await expect(verifier.verifyAccessToken(token)).rejects.toMatchObject({ code: OAuthErrorCode.InvalidToken });
   });
 
-  it('builds protected resource metadata and bearer challenges from the request URL', () => {
+  it('builds protected resource metadata and its root discovery URL from the request URL', () => {
     expect(buildOAuthProtectedResourceMetadata('http://localhost:3001/mcp', {
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
@@ -287,10 +280,9 @@ describe('oauth resource server auth helper', () => {
       bearer_methods_supported: ['header'],
     });
 
-    expect(buildOAuthUnauthorizedHeaders('http://localhost:3001/mcp')).toEqual({
-      'content-type': 'application/json',
-      'www-authenticate': `Bearer realm="brave-search-mcp", resource_metadata="http://localhost:3001${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}"`,
-    });
+    expect(getOAuthProtectedResourceMetadataUrl('http://localhost:3001/mcp')).toBe(
+      `http://localhost:3001${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}`,
+    );
   });
 });
 

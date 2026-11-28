@@ -1,10 +1,9 @@
-import type { JSONWebKeySet, JWTVerifyOptions } from 'jose';
+import type { OAuthTokenVerifier } from '@modelcontextprotocol/server';
+import type { JSONWebKeySet } from 'jose';
 import type { AuthConfig } from '../config-loader.js';
-import type { CallerIdentity } from './identity-context.js';
 import { Buffer } from 'node:buffer';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { normalizeScopes, parseBearerToken } from './bearer-token.js';
-import { DEFAULT_CLOCK_SKEW_SECONDS } from './jwt-bearer.js';
+import { invalidBearerToken, NON_EXPIRING_AUTH_DEADLINE, normalizeScopes } from './bearer-token.js';
+import { createJwksTokenVerifier, DEFAULT_CLOCK_SKEW_SECONDS } from './jwt-bearer.js';
 
 type OAuthAuthConfig = NonNullable<AuthConfig['oauth']>;
 type OAuthVerifyStrategy = NonNullable<OAuthAuthConfig['verifyStrategy']>;
@@ -32,18 +31,16 @@ export interface OAuthProtectedResourceMetadata {
   resource: string;
 }
 
-export type OAuthIdentityResolver = (authorizationHeader: string | undefined) => Promise<CallerIdentity | undefined>;
-
 export const OAUTH_PROTECTED_RESOURCE_METADATA_PATH = '/.well-known/oauth-protected-resource';
 
-export async function createOAuthIdentityResolver(oauthConfig: OAuthAuthConfig): Promise<OAuthIdentityResolver> {
+export async function createOAuthTokenVerifier(oauthConfig: OAuthAuthConfig): Promise<OAuthTokenVerifier> {
   const authorizationServerMetadata = await loadAuthorizationServerMetadata(oauthConfig.issuer);
   const verifyStrategy = oauthConfig.verifyStrategy ?? 'jwks';
 
   if (verifyStrategy === 'introspect')
-    return createIntrospectionIdentityResolver(oauthConfig, authorizationServerMetadata);
+    return createIntrospectionTokenVerifier(oauthConfig, authorizationServerMetadata);
 
-  return createJwksIdentityResolver(oauthConfig, authorizationServerMetadata);
+  return createOAuthJwksTokenVerifier(oauthConfig, authorizationServerMetadata);
 }
 
 export function buildOAuthProtectedResourceMetadata(
@@ -57,21 +54,14 @@ export function buildOAuthProtectedResourceMetadata(
   };
 }
 
-export function buildOAuthUnauthorizedHeaders(requestUrl: string): Record<string, string> {
-  return {
-    'content-type': 'application/json',
-    'www-authenticate': `Bearer realm="brave-search-mcp", resource_metadata="${getOAuthProtectedResourceMetadataUrl(requestUrl)}"`,
-  };
-}
-
 export function getOAuthProtectedResourceMetadataUrl(requestUrl: string): string {
   return new URL(OAUTH_PROTECTED_RESOURCE_METADATA_PATH, requestUrl).toString();
 }
 
-async function createJwksIdentityResolver(
+async function createOAuthJwksTokenVerifier(
   oauthConfig: OAuthAuthConfig,
   metadata: AuthorizationServerMetadata,
-): Promise<OAuthIdentityResolver> {
+): Promise<OAuthTokenVerifier> {
   const jwksUri = metadata.jwks_uri;
   if (!jwksUri) {
     throw new Error(
@@ -80,42 +70,16 @@ async function createJwksIdentityResolver(
   }
 
   await loadJsonWebKeySet(jwksUri);
-  const remoteJwkSet = createRemoteJWKSet(new URL(jwksUri));
-  const verifyOptions: JWTVerifyOptions = {
+  return createJwksTokenVerifier(jwksUri, DEFAULT_CLOCK_SKEW_SECONDS, {
     audience: oauthConfig.audience,
-    clockTolerance: `${DEFAULT_CLOCK_SKEW_SECONDS} seconds`,
     issuer: oauthConfig.issuer,
-    requiredClaims: ['sub', 'exp'],
-  };
-
-  return async (authorizationHeader: string | undefined) => {
-    const token = parseBearerToken(authorizationHeader);
-    if (!token)
-      return undefined;
-
-    try {
-      const { payload } = await jwtVerify(token, remoteJwkSet, verifyOptions);
-      if (!payload.sub)
-        return undefined;
-
-      const scopes = normalizeScopes(payload.scope);
-      return {
-        transport: 'http',
-        authSource: 'oauth',
-        callerId: payload.sub,
-        ...(scopes.length ? { scopes } : {}),
-      };
-    }
-    catch {
-      return undefined;
-    }
-  };
+  });
 }
 
-function createIntrospectionIdentityResolver(
+function createIntrospectionTokenVerifier(
   oauthConfig: OAuthAuthConfig,
   metadata: AuthorizationServerMetadata,
-): OAuthIdentityResolver {
+): OAuthTokenVerifier {
   const introspectionEndpoint = metadata.introspection_endpoint;
   if (!introspectionEndpoint) {
     throw new Error(
@@ -139,69 +103,52 @@ function createIntrospectionIdentityResolver(
   const clientSecret = oauthConfig.clientSecret;
   const authMethod = selectIntrospectionAuthMethod(metadata.introspection_endpoint_auth_methods_supported);
 
-  return async (authorizationHeader: string | undefined) => {
-    const token = parseBearerToken(authorizationHeader);
-    if (!token)
-      return undefined;
+  return {
+    async verifyAccessToken(token) {
+      const params = new URLSearchParams({ token, token_type_hint: 'access_token' });
+      const headers: Record<string, string> = {
+        'accept': 'application/json',
+        'content-type': 'application/x-www-form-urlencoded',
+      };
 
-    const params = new URLSearchParams({
-      token,
-      token_type_hint: 'access_token',
-    });
-    const headers: Record<string, string> = {
-      'accept': 'application/json',
-      'content-type': 'application/x-www-form-urlencoded',
-    };
+      if (authMethod === 'client_secret_post') {
+        params.set('client_id', clientId);
+        params.set('client_secret', clientSecret);
+      }
+      else {
+        headers.authorization = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
+      }
 
-    if (authMethod === 'client_secret_post') {
-      params.set('client_id', clientId);
-      params.set('client_secret', clientSecret);
-    }
-    else {
-      headers.authorization = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
-    }
-
-    let response: Response;
-    try {
-      response = await fetch(introspectionEndpoint, {
+      const response = await fetch(introspectionEndpoint, {
         method: 'POST',
         headers,
         body: params.toString(),
       });
-    }
-    catch {
-      return undefined;
-    }
+      if (!response.ok)
+        throw new Error(`Introspection endpoint returned HTTP ${response.status}`);
 
-    if (!response.ok)
-      return undefined;
+      const parsed: unknown = await response.json();
+      if (!isIntrospectionResponse(parsed) || typeof parsed.active !== 'boolean')
+        throw new TypeError('Invalid introspection response');
+      if (!parsed.active)
+        throw invalidBearerToken();
+      if (('exp' in parsed && !Number.isFinite(parsed.exp)) || ('nbf' in parsed && !Number.isFinite(parsed.nbf)))
+        throw new TypeError('Invalid introspection time claim');
+      if (parsed.token_type && parsed.token_type.toLowerCase() !== 'bearer')
+        throw invalidBearerToken();
+      if (typeof parsed.sub !== 'string' || !parsed.sub || !matchesAudience(parsed.aud, oauthConfig.audience))
+        throw invalidBearerToken();
 
-    let parsed: unknown;
-    try {
-      parsed = await response.json();
-    }
-    catch {
-      return undefined;
-    }
+      // Introspection accepts equality at the last whole second within tolerance.
+      const expiresAt = parsed.exp === undefined
+        ? NON_EXPIRING_AUTH_DEADLINE
+        : Math.floor(parsed.exp + DEFAULT_CLOCK_SKEW_SECONDS) + 1;
+      const now = Math.floor(Date.now() / 1000);
+      if (now >= expiresAt || (parsed.nbf !== undefined && parsed.nbf > now + DEFAULT_CLOCK_SKEW_SECONDS))
+        throw invalidBearerToken();
 
-    if (!isIntrospectionResponse(parsed) || parsed.active !== true)
-      return undefined;
-    if (parsed.token_type && parsed.token_type.toLowerCase() !== 'bearer')
-      return undefined;
-    if (!parsed.sub)
-      return undefined;
-    if (!matchesAudience(parsed.aud, oauthConfig.audience))
-      return undefined;
-    if (!isTokenActiveAtCurrentTime(parsed))
-      return undefined;
-
-    const scopes = normalizeScopes(parsed.scope);
-    return {
-      transport: 'http',
-      authSource: 'oauth',
-      callerId: parsed.sub,
-      ...(scopes.length ? { scopes } : {}),
-    };
+      return { token, clientId: parsed.sub, scopes: normalizeScopes(parsed.scope), expiresAt };
+    },
   };
 }
 
@@ -336,15 +283,6 @@ function matchesAudience(actualAudience: string | string[] | undefined, expected
   if (Array.isArray(actualAudience))
     return actualAudience.includes(expectedAudience);
   return false;
-}
-
-function isTokenActiveAtCurrentTime(response: IntrospectionResponseShape): boolean {
-  const nowInSeconds = Math.floor(Date.now() / 1000);
-  if (typeof response.exp === 'number' && response.exp < nowInSeconds - DEFAULT_CLOCK_SKEW_SECONDS)
-    return false;
-  if (typeof response.nbf === 'number' && response.nbf > nowInSeconds + DEFAULT_CLOCK_SKEW_SECONDS)
-    return false;
-  return true;
 }
 
 function normalizeIssuerUrl(issuer: string): string {

@@ -251,9 +251,9 @@ describe('server-utils', () => {
     mockState.httpFetchMock.mockReset().mockResolvedValue(new Response('ok'));
     mockState.closeMcpHandlerMock.mockResolvedValue(undefined);
     mockState.createMcpHandlerMock.mockImplementation((factory: () => unknown) => ({
-      fetch: (request: Request) => {
+      fetch: (...args: [request: Request, options?: unknown]) => {
         factory();
-        return mockState.httpFetchMock(request);
+        return mockState.httpFetchMock(...args);
       },
       close: mockState.closeMcpHandlerMock,
     }));
@@ -517,7 +517,7 @@ describe('server-utils', () => {
     const response = await runMcpRequest(createMockContext());
 
     expect(response.status).toBe(401);
-    expect(response.headers.get('www-authenticate')).toBe('Bearer realm="brave-search-mcp"');
+    expect(response.headers.get('www-authenticate')).toContain('Bearer error="invalid_token"');
     expect(createServer).not.toHaveBeenCalled();
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
   });
@@ -569,8 +569,8 @@ describe('server-utils', () => {
     const response = await runMcpRequest(createMockContext());
 
     expect(response.status).toBe(401);
-    expect(response.headers.get('www-authenticate')).toBe(
-      `Bearer realm="brave-search-mcp", resource_metadata="http://localhost:3001${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}"`,
+    expect(response.headers.get('www-authenticate')).toContain(
+      `resource_metadata="http://localhost:3001${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}"`,
     );
     expect(createServer).not.toHaveBeenCalled();
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
@@ -605,9 +605,9 @@ describe('server-utils', () => {
     const wrongKeyResponse = await runMcpRequest(createMockContext({ Authorization: 'Bearer wrong-key' }));
 
     expect(malformedResponse.status).toBe(401);
-    expect(malformedResponse.headers.get('www-authenticate')).toBe('Bearer realm="brave-search-mcp"');
+    expect(malformedResponse.headers.get('www-authenticate')).toContain('Bearer error="invalid_token"');
     expect(wrongKeyResponse.status).toBe(401);
-    expect(wrongKeyResponse.headers.get('www-authenticate')).toBe('Bearer realm="brave-search-mcp"');
+    expect(wrongKeyResponse.headers.get('www-authenticate')).toContain('Bearer error="invalid_token"');
     expect(createServer).not.toHaveBeenCalled();
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
   });
@@ -623,7 +623,8 @@ describe('server-utils', () => {
 
     await startStreamableHttpServer(createServer, { auth: { httpApiKey: 'test-http-key' } });
 
-    const response = await runMcpRequest(createMockContext({ Authorization: 'Bearer test-http-key' }));
+    const context = createMockContext({ Authorization: 'Bearer test-http-key' });
+    const response = await runMcpRequest(context);
 
     expect(response.status).toBe(200);
     expect(createServer).toHaveBeenCalledTimes(1);
@@ -635,7 +636,14 @@ describe('server-utils', () => {
       },
       requestId: expect.any(String),
     });
-    expect(mockState.httpFetchMock).toHaveBeenCalledTimes(1);
+    expect(mockState.httpFetchMock).toHaveBeenCalledExactlyOnceWith(context.req.raw, {
+      authInfo: {
+        token: 'test-http-key',
+        clientId: 'ed9b6e4af4a465ee9ca2baab14bc5f6702227e46cb529978bebf9b81239c8e3c',
+        scopes: [],
+        expiresAt: Number.MAX_SAFE_INTEGER,
+      },
+    });
   });
 
   it('propagates JWT caller identity for authenticated HTTP requests', async () => {
@@ -730,8 +738,8 @@ describe('server-utils', () => {
     const response = await runMcpRequest(createMockContext({ Authorization: `Bearer ${wrongIssuerToken}` }));
 
     expect(response.status).toBe(401);
-    expect(response.headers.get('www-authenticate')).toBe(
-      `Bearer realm="brave-search-mcp", resource_metadata="http://localhost:3001${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}"`,
+    expect(response.headers.get('www-authenticate')).toContain(
+      `resource_metadata="http://localhost:3001${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}"`,
     );
     expect(createServer).not.toHaveBeenCalled();
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
@@ -755,7 +763,7 @@ describe('server-utils', () => {
     const response = await runMcpRequest(createMockContext({ Authorization: `Bearer ${wrongAudienceToken}` }));
 
     expect(response.status).toBe(401);
-    expect(response.headers.get('www-authenticate')).toBe('Bearer realm="brave-search-mcp"');
+    expect(response.headers.get('www-authenticate')).toContain('Bearer error="invalid_token"');
     expect(createServer).not.toHaveBeenCalled();
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
   });
@@ -778,7 +786,7 @@ describe('server-utils', () => {
     const response = await runMcpRequest(createMockContext({ Authorization: 'Bearer legacy-api-key' }));
 
     expect(response.status).toBe(401);
-    expect(response.headers.get('www-authenticate')).toBe('Bearer realm="brave-search-mcp"');
+    expect(response.headers.get('www-authenticate')).toContain('Bearer error="invalid_token"');
     expect(createServer).not.toHaveBeenCalled();
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
   });

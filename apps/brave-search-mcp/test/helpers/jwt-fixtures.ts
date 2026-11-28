@@ -19,6 +19,7 @@ interface CreateJwtFixtureTokenOptions {
   issuer?: string;
   issuedAt?: number;
   expiresAt?: number;
+  omitKeyId?: boolean;
   scope?: string | string[];
 }
 
@@ -36,7 +37,7 @@ export async function createJwtFixtureToken(options: CreateJwtFixtureTokenOption
   };
 
   const jwt = new SignJWT(jwtPayload)
-    .setProtectedHeader({ alg: 'RS256', kid: 'test-rs256-key' })
+    .setProtectedHeader({ alg: 'RS256', ...(options.omitKeyId ? {} : { kid: 'test-rs256-key' }) })
     .setIssuedAt(issuedAt)
     .setExpirationTime(expiresAt);
 

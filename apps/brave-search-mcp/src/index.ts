@@ -3,6 +3,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { FeatureConfig } from './config-loader.js';
 import process from 'node:process';
+import { validateHttpApiKey } from './auth/http-api-key.js';
 import { validateTransportAuthConfig } from './auth/startup-validation.js';
 import { resolveRuntimeConfig } from './config-loader.js';
 import { startServer } from './server-utils.js';
@@ -53,6 +54,9 @@ async function main(): Promise<void> {
   });
 
   if (cliOptions.checkConfigPath) {
+    const { auth } = runtimeConfig.featureConfig;
+    if (!auth.oauth && !auth.jwt && auth.httpApiKey !== undefined)
+      validateHttpApiKey(auth.httpApiKey);
     console.log(JSON.stringify(runtimeConfig.maskedForDisplay, null, 2));
     return;
   }

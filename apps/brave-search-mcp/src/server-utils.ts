@@ -2,34 +2,30 @@
  * Shared utilities for running MCP servers with various transports.
  */
 
-import type { McpServer } from '@modelcontextprotocol/server';
+import type { AuthInfo, McpServer, OAuthTokenVerifier } from '@modelcontextprotocol/server';
 import type { CallerIdentity } from './auth/identity-context.js';
 import type { AuthConfig, ServerFeatureConfig } from './config-loader.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import process from 'node:process';
 import { serve } from '@hono/node-server';
-import { createMcpHandler, localhostAllowedOrigins, originValidationResponse } from '@modelcontextprotocol/server';
+import { bearerAuthChallengeResponse, createMcpHandler, localhostAllowedOrigins, originValidationResponse, requireBearerAuth } from '@modelcontextprotocol/server';
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { resolveAuthenticatedHttpIdentity } from './auth/http-api-key.js';
+import { invalidBearerToken } from './auth/bearer-token.js';
+import { createHttpApiKeyVerifier } from './auth/http-api-key.js';
 import { createRequestContext, runWithCallerIdentity, runWithRequestContext } from './auth/identity-context.js';
-import { createJwtIdentityResolver } from './auth/jwt-bearer.js';
+import { createJwtTokenVerifier } from './auth/jwt-bearer.js';
 import {
   buildOAuthProtectedResourceMetadata,
-  buildOAuthUnauthorizedHeaders,
-  createOAuthIdentityResolver,
+  createOAuthTokenVerifier,
+  getOAuthProtectedResourceMetadataUrl,
   OAUTH_PROTECTED_RESOURCE_METADATA_PATH,
 } from './auth/oauth-resource-server.js';
 
 export interface StartServerOptions extends ServerFeatureConfig {
   auth?: AuthConfig;
 }
-
-const HTTP_UNAUTHORIZED_HEADERS = {
-  'content-type': 'application/json',
-  'www-authenticate': 'Bearer realm="brave-search-mcp"',
-};
 
 const HTTP_ANONYMOUS_IDENTITY: CallerIdentity = {
   transport: 'http',
@@ -45,12 +41,19 @@ class CallerContextStdioTransport extends StdioServerTransport {
   }
 }
 
-const CALLER_IDENTITY_CONTEXT_KEY = 'callerIdentity';
+interface HttpAuthentication {
+  authSource: 'oauth' | 'jwt' | 'http-api-key';
+  verifier: OAuthTokenVerifier;
+}
 
-interface HonoVariables {
-  Variables: {
-    callerIdentity: CallerIdentity;
-  };
+async function createHttpAuthentication(auth: AuthConfig | undefined): Promise<HttpAuthentication | undefined> {
+  if (auth?.oauth)
+    return { authSource: 'oauth', verifier: await createOAuthTokenVerifier(auth.oauth) };
+  if (auth?.jwt)
+    return { authSource: 'jwt', verifier: await createJwtTokenVerifier(auth.jwt) };
+  if (auth?.httpApiKey !== undefined)
+    return { authSource: 'http-api-key', verifier: createHttpApiKeyVerifier(auth.httpApiKey) };
+  return undefined;
 }
 
 /**
@@ -120,7 +123,7 @@ export async function startStreamableHttpServer(
   const port = Number.parseInt(process.env.PORT ?? '3001', 10);
   const hostname = process.env.HOST ?? '0.0.0.0';
   const allowedHosts = options?.allowedHosts;
-  const app = new Hono<HonoVariables>();
+  const app = new Hono();
 
   // Protect configured hosts and loopback bindings against DNS rebinding.
   const localhostHosts = localhostAllowedOrigins();
@@ -153,65 +156,50 @@ export async function startStreamableHttpServer(
       await next();
     });
   }
-  app.use('*', cors());
+  app.use('*', cors({ exposeHeaders: ['WWW-Authenticate'] }));
 
   const oauthConfig = options?.auth?.oauth;
-  const oauthIdentityResolver = oauthConfig
-    ? await createOAuthIdentityResolver(oauthConfig)
-    : undefined;
-  const httpApiKey = oauthIdentityResolver || options?.auth?.jwt ? undefined : options?.auth?.httpApiKey;
-  const jwtIdentityResolver = oauthIdentityResolver
-    ? undefined
-    : options?.auth?.jwt
-      ? await createJwtIdentityResolver(options.auth.jwt)
-      : undefined;
+  const httpAuth = await createHttpAuthentication(options?.auth);
 
   if (oauthConfig) {
     app.get(OAUTH_PROTECTED_RESOURCE_METADATA_PATH, c =>
       c.json(buildOAuthProtectedResourceMetadata(c.req.url, oauthConfig)));
   }
 
-  app.use('/mcp', async (c, next) => {
-    const authorizationHeader = c.req.header('authorization');
-    let identity: CallerIdentity | undefined;
-
-    if (oauthIdentityResolver) {
-      identity = await oauthIdentityResolver(authorizationHeader);
-    }
-    else if (jwtIdentityResolver) {
-      identity = await jwtIdentityResolver(authorizationHeader);
-    }
-    else if (httpApiKey) {
-      identity = resolveAuthenticatedHttpIdentity(httpApiKey, authorizationHeader);
-    }
-    else {
-      identity = HTTP_ANONYMOUS_IDENTITY;
-    }
-
-    if (!identity) {
-      return new Response(
-        JSON.stringify({ error: 'Unauthorized' }),
-        {
-          status: 401,
-          headers: oauthIdentityResolver
-            ? buildOAuthUnauthorizedHeaders(c.req.url)
-            : HTTP_UNAUTHORIZED_HEADERS,
-        },
-      );
-    }
-
-    c.set(CALLER_IDENTITY_CONTEXT_KEY, identity);
-    await next();
-  });
-
   const handler = createMcpHandler(createServer, { legacy: 'reject' });
   app.all('/mcp', async (c) => {
-    const identity = (c.get(CALLER_IDENTITY_CONTEXT_KEY) as CallerIdentity | undefined) ?? HTTP_ANONYMOUS_IDENTITY;
+    const request = c.req.raw;
+    let authInfo: AuthInfo | undefined;
+    let identity = HTTP_ANONYMOUS_IDENTITY;
+    if (httpAuth) {
+      const authOptions = {
+        verifier: httpAuth.verifier,
+        resourceMetadataUrl: httpAuth.authSource === 'oauth' ? getOAuthProtectedResourceMetadataUrl(request.url) : undefined,
+      };
+
+      // The SDK uses the first comma-separated value and the first two space-separated fields.
+      const authorization = request.headers.get('authorization');
+      if (authorization && /,|\s.*\s/.test(authorization))
+        return bearerAuthChallengeResponse(invalidBearerToken(), authOptions);
+
+      const result = await requireBearerAuth(authOptions)(request);
+      if (result instanceof Response)
+        return result;
+
+      authInfo = result;
+      identity = {
+        transport: 'http',
+        authSource: httpAuth.authSource,
+        callerId: authInfo.clientId,
+        ...(authInfo.scopes.length ? { scopes: authInfo.scopes } : {}),
+      };
+    }
+
     return runWithRequestContext(
       createRequestContext(identity),
       async () => {
         try {
-          return await handler.fetch(c.req.raw);
+          return await (authInfo ? handler.fetch(request, { authInfo }) : handler.fetch(request));
         }
         catch (error) {
           console.error('MCP error:', error);

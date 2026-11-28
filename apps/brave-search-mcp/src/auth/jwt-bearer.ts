@@ -1,48 +1,64 @@
+import type { OAuthTokenVerifier } from '@modelcontextprotocol/server';
 import type { JSONWebKeySet, JWTVerifyOptions } from 'jose';
 import type { AuthConfig } from '../config-loader.js';
-import type { CallerIdentity } from './identity-context.js';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { normalizeScopes, parseBearerToken } from './bearer-token.js';
+import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
+import { invalidBearerToken, normalizeScopes } from './bearer-token.js';
 
-const DEFAULT_CLOCK_SKEW_SECONDS = 30;
+export const DEFAULT_CLOCK_SKEW_SECONDS = 30;
 
 type JwtAuthConfig = NonNullable<AuthConfig['jwt']>;
-type JwtIdentityResolver = (authorizationHeader: string | undefined) => Promise<CallerIdentity | undefined>;
 
-export async function createJwtIdentityResolver(jwtConfig: JwtAuthConfig): Promise<JwtIdentityResolver> {
+export async function createJwtTokenVerifier(jwtConfig: JwtAuthConfig): Promise<OAuthTokenVerifier> {
   await loadJsonWebKeySet(jwtConfig.jwksUri);
-  const remoteJwkSet = createRemoteJWKSet(new URL(jwtConfig.jwksUri));
-  const verifyOptions = buildVerifyOptions(jwtConfig);
-
-  return async (authorizationHeader: string | undefined) => {
-    const token = parseBearerToken(authorizationHeader);
-    if (!token)
-      return undefined;
-
-    try {
-      const { payload } = await jwtVerify(token, remoteJwkSet, verifyOptions);
-      if (!payload.sub)
-        return undefined;
-
-      const scopes = normalizeScopes(payload.scope);
-      return {
-        transport: 'http',
-        authSource: 'jwt',
-        callerId: payload.sub,
-        ...(scopes.length ? { scopes } : {}),
-      };
-    }
-    catch {
-      return undefined;
-    }
-  };
+  return createJwksTokenVerifier(jwtConfig.jwksUri, jwtConfig.clockSkewSeconds ?? DEFAULT_CLOCK_SKEW_SECONDS, {
+    audience: jwtConfig.audience,
+  });
 }
 
-function buildVerifyOptions(jwtConfig: JwtAuthConfig): JWTVerifyOptions {
+export function createJwksTokenVerifier(
+  jwksUri: string,
+  clockTolerance: number,
+  claims: Pick<JWTVerifyOptions, 'audience' | 'issuer'>,
+): OAuthTokenVerifier {
+  if (!Number.isSafeInteger(clockTolerance) || clockTolerance < 0)
+    throw new RangeError('JWT auth startup error: clock tolerance must be a non-negative safe integer');
+
+  const remoteJwkSet = createRemoteJWKSet(new URL(jwksUri));
+  const verifyOptions: JWTVerifyOptions = { ...claims, clockTolerance, requiredClaims: ['sub', 'exp'] };
+
   return {
-    audience: jwtConfig.audience,
-    clockTolerance: `${jwtConfig.clockSkewSeconds ?? DEFAULT_CLOCK_SKEW_SECONDS} seconds`,
-    requiredClaims: ['sub', 'exp'],
+    async verifyAccessToken(token) {
+      const segments = token.split('.');
+      if (segments.length !== 3 || segments.some(segment => !segment || segment.length % 4 === 1 || /[^\w-]/.test(segment)))
+        throw invalidBearerToken();
+
+      const { payload } = await jwtVerify(token, remoteJwkSet, verifyOptions).catch((error: unknown) => {
+        if (
+          error instanceof errors.JWTExpired
+          || error instanceof errors.JWTClaimValidationFailed
+          || error instanceof errors.JWTInvalid
+          || error instanceof errors.JWSInvalid
+          || error instanceof errors.JWSSignatureVerificationFailed
+          || error instanceof errors.JOSEAlgNotAllowed
+          || error instanceof errors.JOSENotSupported
+          || error instanceof errors.JWKSNoMatchingKey
+          || error instanceof errors.JWKSMultipleMatchingKeys
+        ) {
+          throw invalidBearerToken();
+        }
+        throw error;
+      });
+      if (typeof payload.sub !== 'string' || !payload.sub || typeof payload.exp !== 'number' || !Number.isFinite(payload.exp))
+        throw invalidBearerToken();
+
+      return {
+        token,
+        clientId: payload.sub,
+        scopes: normalizeScopes(payload.scope),
+        // jose checks expiry against a whole epoch second.
+        expiresAt: Math.ceil(payload.exp + clockTolerance),
+      };
+    },
   };
 }
 
@@ -82,5 +98,3 @@ function isJsonWebKeySet(value: unknown): value is JSONWebKeySet {
 function formatError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
-
-export { DEFAULT_CLOCK_SKEW_SECONDS };

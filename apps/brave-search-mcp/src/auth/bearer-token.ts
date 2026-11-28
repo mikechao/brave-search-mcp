@@ -1,9 +1,10 @@
-export function parseBearerToken(authorizationHeader: string | undefined): string | undefined {
-  if (!authorizationHeader?.startsWith('Bearer '))
-    return undefined;
+import { OAuthError, OAuthErrorCode } from '@modelcontextprotocol/server';
 
-  const token = authorizationHeader.slice('Bearer '.length);
-  return token.length > 0 ? token : undefined;
+// The SDK requires an expiry even for credentials checked afresh on every request.
+export const NON_EXPIRING_AUTH_DEADLINE = Number.MAX_SAFE_INTEGER;
+
+export function invalidBearerToken(): OAuthError {
+  return new OAuthError(OAuthErrorCode.InvalidToken, 'Invalid bearer token');
 }
 
 export function normalizeScopes(scopeClaim: unknown): string[] {
