@@ -16,10 +16,7 @@ import { startServer } from '../src/server-utils.js';
 import { BraveMcpServer } from '../src/server.js';
 import { createMockBraveSearch } from './mocks/index.js';
 
-const runtimeConfig = resolveRuntimeConfig({
-  env: process.env,
-  warn: message => console.warn(message),
-});
+const featureConfig = resolveRuntimeConfig(process.env);
 
 function createServer(): McpServer {
   const isUI = process.argv.includes('--ui');
@@ -42,15 +39,15 @@ function createServer(): McpServer {
     'mock-api-key',
     isUI,
     mockBraveSearch as unknown as BraveSearch,
-    runtimeConfig.featureConfig,
+    featureConfig,
   ).serverInstance;
 }
 
 const http = process.argv.includes('--http');
 
 startServer(createServer, http, {
-  ...runtimeConfig.featureConfig.server,
-  auth: runtimeConfig.featureConfig.auth,
+  ...featureConfig.server,
+  auth: featureConfig.auth,
 }).catch((error) => {
   console.error('Failed to start test MCP server:', error);
   process.exit(1);

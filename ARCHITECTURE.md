@@ -132,9 +132,8 @@
 
 ## 6. Cross-Cutting Concerns
 - Authn/authz:
-  - Current model: API key to Brave only; no end-user auth in the MCP server itself.
-  - HTTP mode relies on bind address plus host-header validation sourced from `ALLOWED_HOSTS` in env mode or `[server].allowedHosts` in file mode.
-  - Default policy: keep the server read-only and assume upstream auth/containment if exposed beyond localhost.
+  - `BRAVE_API_KEY` authenticates requests to Brave Search. Incoming HTTP MCP requests support static bearer keys, JWT, and OAuth. The Vercel function requires one of these mechanisms.
+  - HTTP mode uses its bind address and the `ALLOWED_HOSTS` and `ALLOWED_ORIGINS` environment variables for host and origin validation.
 - Logging and observability:
   - Tool logs flow through MCP logging messages.
   - Process startup and HTTP failures log to stderr/stdout.
@@ -146,9 +145,8 @@
   - HTTP transport returns JSON-RPC internal error envelopes on transport failures.
 - Configuration and secrets:
   - Required: `BRAVE_API_KEY`.
-  - `PORT` and `HOST` remain environment-only deployment settings.
-  - Feature settings resolve once at process startup from either env mode or a `BRAVE_MCP_CONFIG` TOML file.
-  - In file mode, the config file is authoritative for feature toggles and host allowlists; overlapping feature env vars are ignored with warnings.
+  - `PORT` and `HOST` configure the standalone HTTP listener.
+  - The CLI reads feature settings from environment variables at startup. The Vercel function reads them when it initializes its HTTP handler.
   - Secrets must never come from checked-in files or widget code.
 
 ## 7. Data and Integrations

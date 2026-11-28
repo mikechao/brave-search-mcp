@@ -244,9 +244,6 @@ importers:
       preact:
         specifier: ^11.2.0
         version: 11.2.0
-      smol-toml:
-        specifier: ^1.6.1
-        version: 1.9.1
       snarkdown:
         specifier: ^2.0.0
         version: 2.0.0
@@ -5075,10 +5072,6 @@ packages:
   sisteransi@2.0.0:
     resolution: {integrity: sha512-2WCqLdt12eN6ehLI50S2/ZxoowXU3DD1KVPRyVP0WEsFahrGZZmCdq1K59qjJljMRIDTwx1D9YaRK+hDneBUMg==}
     engines: {node: '>=20'}
-
-  smol-toml@1.9.1:
-    resolution: {integrity: sha512-j7WyPdf0CJoutMzMoPLF/bVXHtKZIT9Rb4eGeEbWw8X2t5oirjPgpL+OpaENZrILYaXqYwnVH+qgUwVbl+pUJQ==}
-    engines: {node: '>= 18'}
 
   snarkdown@2.0.0:
     resolution: {integrity: sha512-MgL/7k/AZdXCTJiNgrO7chgDqaB9FGM/1Tvlcenenb7div6obaDATzs16JhFyHHBGodHT3B7RzRc5qk8pFhg3A==}
@@ -11152,8 +11145,6 @@ snapshots:
   sisteransi@1.0.5: {}
 
   sisteransi@2.0.0: {}
-
-  smol-toml@1.9.1: {}
 
   snarkdown@2.0.0: {}
 

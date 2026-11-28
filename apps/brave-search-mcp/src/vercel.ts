@@ -10,18 +10,15 @@ async function initializeHandler() {
   if (!apiKey)
     throw new Error('BRAVE_API_KEY environment variable is required');
 
-  const { featureConfig } = resolveRuntimeConfig({
-    env: process.env,
-    warn: message => console.warn(message),
-  });
+  const featureConfig = resolveRuntimeConfig(process.env);
   const auth = { ...featureConfig.auth, requireAuth: true };
   validateTransportAuthConfig(auth, true, message => console.warn(message));
   if (auth.oauth) {
     if (!auth.oauth.audience && !auth.oauth.resourceUrl)
-      throw new Error('Vercel OAuth requires auth.oauth.audience or auth.oauth.resourceUrl (BRAVE_MCP_OAUTH_AUDIENCE or BRAVE_MCP_OAUTH_RESOURCE_URL)');
+      throw new Error('Vercel OAuth requires BRAVE_MCP_OAUTH_AUDIENCE or BRAVE_MCP_OAUTH_RESOURCE_URL');
   }
   else if (auth.jwt && !auth.jwt.audience) {
-    throw new Error('Vercel JWT auth requires auth.jwt.audience (BRAVE_MCP_AUTH_AUDIENCE)');
+    throw new Error('Vercel JWT auth requires BRAVE_MCP_AUTH_AUDIENCE');
   }
 
   const isUI = process.env.BRAVE_MCP_UI === 'true';

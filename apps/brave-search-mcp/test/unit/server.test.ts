@@ -39,10 +39,7 @@ const { version: SERVER_VERSION } = packageJson;
 const allToolNames = Object.values(TOOL_NAMES);
 
 function resolveFeatureConfigFromCurrentEnv() {
-  return resolveRuntimeConfig({
-    env: process.env,
-    warn: () => {},
-  }).featureConfig;
+  return resolveRuntimeConfig(process.env);
 }
 
 const UI_TOOL_METADATA_EXPECTATIONS = {

@@ -134,33 +134,29 @@ The URL is:
 http://0.0.0.0:3001/mcp
 ```
 
-There are two configuration modes:
-
-- Env mode: `BRAVE_MCP_CONFIG` is unset. Feature toggles come from environment variables exactly as in previous releases.
-- File mode: `BRAVE_MCP_CONFIG=/path/to/config.toml` is set. The TOML file becomes the single source of truth for feature settings, and overlapping feature env vars are ignored with warnings.
-
-### Environment-only settings
-
-These settings are always read from the process environment, regardless of mode:
+### Environment variables
 
 - `BRAVE_API_KEY` (required): Brave Search API key.
 - `PORT` (optional): HTTP port (default: `3001`).
 - `HOST` (optional): Interface to bind to (default: `0.0.0.0`).
-- `BRAVE_MCP_CONFIG` (optional): Absolute or relative path to a TOML config file for feature settings.
-
-### Env mode feature settings
-
-When `BRAVE_MCP_CONFIG` is not set, these feature env vars are supported:
-
 - `ALLOWED_HOSTS` (HTTP mode only): Comma-separated list of allowed hostnames for the HTTP Host header. Loopback bindings default to loopback hostnames when this list is unset.
   - Example: `ALLOWED_HOSTS=localhost,127.0.0.1,my-app.ngrok-free.app`
   - Use hostnames only (no scheme/path), e.g. `my-app.ngrok-free.app` not `https://my-app.ngrok-free.app/mcp`
 - `ALLOWED_ORIGINS` (HTTP mode only): Comma-separated list of browser hostnames allowed in the Origin header for `/mcp`. For example, `ALLOWED_ORIGINS=browser.example.com` allows a browser client at `https://browser.example.com` to connect to an MCP endpoint on a different hostname.
-  - Use bare hostnames. Origin matching ignores scheme and port.
+  - Use bare hostnames. Origin matching ignores scheme and port. Set the value to `[]` to reject all browser origins.
   - When unset, loopback bindings allow browser origins on loopback hostnames and other bindings keep open CORS. A configured list replaces the default. Requests without an Origin header are handled by the Host and authentication policies.
 - `BRAVE_MCP_REQUIRE_AUTH` (HTTP mode only): `true` requires an HTTP authentication mechanism at startup. A configured mechanism always protects `/mcp`.
 - `BRAVE_MCP_HTTP_API_KEY` (HTTP mode only): Static bearer key for incoming MCP requests. Use a key without whitespace or commas. `BRAVE_API_KEY` authenticates the server to Brave Search.
-- `BRAVE_MCP_OAUTH_RESOURCE_URL` (optional): Public HTTPS URL of the MCP endpoint, including `/mcp`.
+- `BRAVE_MCP_CALLER_ID`: Caller identifier for local stdio connections.
+- `BRAVE_MCP_JWKS_URI`: JWKS endpoint for JWT authentication.
+- `BRAVE_MCP_AUTH_AUDIENCE`: Expected JWT audience.
+- `BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS`: Allowed JWT clock skew in seconds.
+- `BRAVE_MCP_OAUTH_ISSUER`: Issuer URL for OAuth authentication.
+- `BRAVE_MCP_OAUTH_AUDIENCE`: Expected OAuth access token audience.
+- `BRAVE_MCP_OAUTH_CLIENT_ID`: OAuth client ID.
+- `BRAVE_MCP_OAUTH_CLIENT_SECRET`: OAuth client secret.
+- `BRAVE_MCP_OAUTH_VERIFY_STRATEGY`: `jwks` (default) or `introspect`.
+- `BRAVE_MCP_OAUTH_RESOURCE_URL`: Public HTTPS URL of the MCP endpoint, including `/mcp`.
 - `BRAVE_MCP_OAUTH_REQUIRED_SCOPES` (optional): Comma-separated scopes required for OAuth requests, such as `search:read`.
 - `BRAVE_MCP_POLICY_FILE`: JSON policy file path.
 - `BRAVE_MCP_POLICY_REDACT`: `true` to redact matched text instead of blocking it.
@@ -169,6 +165,7 @@ When `BRAVE_MCP_CONFIG` is not set, these feature env vars are supported:
 - `BRAVE_MCP_COOLDOWN_SECONDS`: Non-negative integer cooldown after the limit is exceeded.
 - `BRAVE_MCP_AUDIT_LOG`: `true` to emit audit logs.
 - `BRAVE_MCP_AUDIT_LOG_RAW`: `true` to include raw query text in audit logs.
+- `BRAVE_MCP_AUDIT_HMAC_SECRET`: Reserved for keyed audit fingerprints.
 - `BRAVE_MCP_REQUIRE_JUSTIFICATION`: `true` to reject tool calls without a `justification` string.
 
 Examples:
@@ -183,99 +180,33 @@ HOST=127.0.0.1 ALLOWED_HOSTS=localhost,127.0.0.1 BRAVE_API_KEY="your_key_here" n
 HOST=127.0.0.1 ALLOWED_HOSTS=localhost,127.0.0.1,my-app.ngrok-free.app BRAVE_API_KEY="your_key_here" npx -y brave-search-mcp --http --ui
 ```
 
-### File mode (`BRAVE_MCP_CONFIG`)
+The server uses environment variables for configuration and ignores the former TOML setting `BRAVE_MCP_CONFIG`. Before upgrading from TOML, move settings from the file to environment variables and review any values the file previously overrode. Remove `--check-config` from CI and deployment scripts because the CLI rejects the flag and exits with status `1`.
 
-When `BRAVE_MCP_CONFIG` is set, the file controls feature configuration, including the HTTP Host and Origin allowlists.
-
-```toml
-[auth]
-httpApiKey = "sk-..."
-requireAuth = true
-callerId = "team-a"
-
-[auth.jwt]
-jwksUri = "https://idp.example.com/.well-known/jwks.json"
-audience = "brave-search-mcp"
-clockSkewSeconds = 30
-
-[auth.oauth]
-issuer = "https://idp.example.com"
-audience = "brave-search-mcp"
-clientId = "client-123"
-clientSecret = "super-secret"
-verifyStrategy = "jwks"
-
-[audit]
-enabled = true
-logRaw = false
-hmacSecret = "audit-secret"
-
-[policy]
-file = "/etc/brave-mcp/policy.json"
-redact = false
-
-[guardrail]
-requestLimit = 100
-windowSeconds = 60
-cooldownSeconds = 10
-requireJustification = false
-
-[server]
-allowedHosts = [
-  "localhost",
-  "127.0.0.1",
-  "my-app.ngrok-free.app",
-]
-allowedOrigins = [
-  "localhost",
-  "127.0.0.1",
-  "browser.example.com",
-]
-```
-
-Notes:
-
-- `BRAVE_API_KEY`, `PORT`, and `HOST` remain environment-only even in file mode.
-- If you set overlapping feature env vars such as `BRAVE_MCP_REQUEST_LIMIT`, `ALLOWED_HOSTS`, or `ALLOWED_ORIGINS` alongside `BRAVE_MCP_CONFIG`, startup warns that they are being ignored.
-- Unknown TOML keys also emit warnings so typos like `[guardrails]` are visible before you debug runtime behavior.
-
-To validate a config file without starting the server, use the packaged entrypoint after building the app workspace:
-
-```bash
-pnpm -C apps/brave-search-mcp run build
-node apps/brave-search-mcp/dist/index.js --check-config ./apps/brave-search-mcp/test/fixtures/config.valid.toml
-```
-
-To run the built local entrypoint in file mode:
-
-```bash
-pnpm -C apps/brave-search-mcp run build
-BRAVE_API_KEY="your_key_here" BRAVE_MCP_CONFIG="$PWD/apps/brave-search-mcp/test/fixtures/config.valid.toml" node apps/brave-search-mcp/dist/index.js --http
-```
+Standalone HTTP accepts anonymous requests by default when no authentication mechanism is configured. Set `BRAVE_MCP_REQUIRE_AUTH=true` to require one.
 
 ### HTTP authentication responses
 
 When multiple HTTP mechanisms are configured, the server selects OAuth first, JWT second, and the static key third. The selected mechanism alone verifies requests. Send a single `Authorization: Bearer <token>` header on `/mcp` requests.
 
-When static-key auth is selected, startup now fails for an explicitly empty key or a key containing whitespace, commas, or characters that HTTP headers cannot carry. Earlier versions ignored an empty `BRAVE_MCP_HTTP_API_KEY` and trimmed surrounding whitespace from configured keys. For anonymous HTTP, unset the variable or omit `auth.httpApiKey` from TOML, and leave other auth mechanisms and the auth startup requirement unset. `--check-config` applies the static key format check offline when the key would be selected for HTTP.
+When static-key auth is selected, startup now fails for an explicitly empty key or a key containing whitespace, commas, or characters that HTTP headers cannot carry. Earlier versions ignored an empty `BRAVE_MCP_HTTP_API_KEY` and trimmed surrounding whitespace from configured keys. For anonymous HTTP, unset the variable, leave other auth mechanisms unset, and leave the auth startup requirement off.
 
 Missing or rejected credentials return HTTP `401` with an `invalid_token` JSON error and a `WWW-Authenticate: Bearer` challenge. OAuth challenges include `resource_metadata` for discovery. Allowed browser origins can read the challenge through CORS. Provider failures, such as an unavailable JWKS or introspection endpoint, return a generic `500 server_error`.
 
 ### OAuth discovery and required scopes
 
-Set `auth.oauth.resourceUrl` in TOML or `BRAVE_MCP_OAUTH_RESOURCE_URL` in env mode to the public HTTPS `/mcp` URL. The server advertises `/.well-known/oauth-protected-resource/mcp` in its challenges and serves the same document at `/.well-known/oauth-protected-resource`. Both routes report the configured public URL behind a reverse proxy. Existing configurations without a resource URL continue to use root discovery.
+Set `BRAVE_MCP_OAUTH_RESOURCE_URL` to the public HTTPS `/mcp` URL. The server advertises `/.well-known/oauth-protected-resource/mcp` in its challenges and serves the same document at `/.well-known/oauth-protected-resource`. Both routes report the configured public URL behind a reverse proxy. Existing configurations without a resource URL continue to use root discovery.
 
-For URL audiences, configure the identity provider to issue the public `/mcp` URL as an audience. The server uses the resource URL as the expected audience by default. An explicit URL audience must identify the same endpoint. The server accepts the configured audience and the canonical URL it publishes in discovery, including when the configured audience spells out the default HTTPS port. For an opaque audience, set `auth.oauth.audience` or `BRAVE_MCP_OAUTH_AUDIENCE` to the identifier the provider issues specifically for this server. Configure the issuer to publish OAuth discovery metadata for the same issuer URL.
+For URL audiences, configure the identity provider to issue the public `/mcp` URL as an audience. The server uses the resource URL as the expected audience by default. An explicit URL audience must identify the same endpoint. The server accepts the configured audience and the canonical URL it publishes in discovery, including when the configured audience spells out the default HTTPS port. For an opaque audience, set `BRAVE_MCP_OAUTH_AUDIENCE` to the identifier the provider issues specifically for this server. Configure the issuer to publish OAuth discovery metadata for the same issuer URL.
 
-After the identity provider issues the scopes your clients need, set `requiredScopes = ["search:read"]` in the `[auth.oauth]` table or set `BRAVE_MCP_OAUTH_REQUIRED_SCOPES=search:read`. Scope enforcement requires a configured audience or canonical resource URL. The server advertises the required scopes in discovery and challenges. Valid credentials missing a required scope receive HTTP `403 insufficient_scope`. Omit the setting or use an empty TOML array to leave scope enforcement off.
+After the identity provider issues the scopes your clients need, set `BRAVE_MCP_OAUTH_REQUIRED_SCOPES=search:read`. Scope enforcement requires a configured audience or canonical resource URL. The server advertises the required scopes in discovery and challenges. Valid credentials missing a required scope receive HTTP `403 insufficient_scope`. Leave the variable unset to keep scope enforcement off.
 
 ### Vercel
 
 Set the Vercel project root to `apps/brave-search-mcp` and include workspace files outside the root so the build can compile the shared Brave Search SDK. Enable `ENABLE_EXPERIMENTAL_COREPACK=1` in the project to use the pnpm version pinned by the workspace. The included configuration routes `/mcp` and both OAuth protected-resource metadata paths to the Node Function. [Vercel monorepo settings](https://vercel.com/docs/monorepos) · [Vercel package managers](https://vercel.com/docs/package-managers)
 
-Set `BRAVE_API_KEY` and configure an HTTP authentication mechanism. The Vercel function requires HTTP authentication regardless of the value of `BRAVE_MCP_REQUIRE_AUTH`. JWT auth requires `BRAVE_MCP_AUTH_AUDIENCE` or `auth.jwt.audience` in TOML. OAuth requires a dedicated audience or the canonical resource URL. Set `BRAVE_MCP_OAUTH_RESOURCE_URL` to the public HTTPS `/mcp` URL to enable both discovery paths.
+In the Vercel dashboard, open **Project Settings → Environment Variables**. Set `BRAVE_API_KEY` and configure an HTTP authentication mechanism, such as `BRAVE_MCP_HTTP_API_KEY` for bearer-key authentication. The Vercel function requires HTTP authentication regardless of the value of `BRAVE_MCP_REQUIRE_AUTH`. JWT auth requires `BRAVE_MCP_AUTH_AUDIENCE`. OAuth requires `BRAVE_MCP_OAUTH_AUDIENCE` or `BRAVE_MCP_OAUTH_RESOURCE_URL`. Set `BRAVE_MCP_OAUTH_RESOURCE_URL` to the public HTTPS `/mcp` URL to enable both discovery paths.
 
-Set `ALLOWED_HOSTS` to the hostnames clients use to reach the function and `ALLOWED_ORIGINS` if you want to restrict browser origins. Set `BRAVE_MCP_UI=true` to serve widget resources.
+Set `ALLOWED_HOSTS` to the hostnames clients use to reach the function and `ALLOWED_ORIGINS` if you want to restrict browser origins. Set `BRAVE_MCP_UI=true` to serve widget resources. Redeploy to apply changes to environment variables.
 
 #### Verify a preview
 

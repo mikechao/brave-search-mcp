@@ -87,7 +87,7 @@ export async function startStreamableHttpServer(
   if (!options?.allowedHosts?.length && (hostname === '0.0.0.0' || hostname === '::')) {
     console.warn(
       `Warning: Server is binding to ${hostname} without DNS rebinding protection. `
-      + 'Consider using the ALLOWED_HOSTS environment variable in env mode or [server].allowedHosts in file mode to restrict allowed hosts, '
+      + 'Consider setting ALLOWED_HOSTS to restrict allowed hosts, '
       + 'or use authentication to protect your server.',
     );
   }

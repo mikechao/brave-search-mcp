@@ -52,13 +52,7 @@ describe('index entrypoint', () => {
     process.argv = ['node', 'index.js'];
     process.env.BRAVE_API_KEY = 'test-api-key';
 
-    mockState.resolveRuntimeConfigMock.mockReturnValue({
-      mode: 'env',
-      featureConfig: createFeatureConfig(),
-      ignoredEnvVars: [],
-      unknownKeys: [],
-      maskedForDisplay: createFeatureConfig(),
-    });
+    mockState.resolveRuntimeConfigMock.mockReturnValue(createFeatureConfig());
     mockState.startServerMock.mockResolvedValue(undefined);
     mockState.braveMcpServerMock.mockImplementation(function (this: { serverInstance: McpServer }, apiKey: string, isUI: boolean, _braveSearch: unknown, featureConfig: unknown) {
       this.serverInstance = { apiKey, isUI, featureConfig } as unknown as McpServer;
@@ -79,13 +73,7 @@ describe('index entrypoint', () => {
       ...createFeatureConfig(),
       server: { allowedHosts: ['localhost'], allowedOrigins: ['browser.example.com'] },
     };
-    mockState.resolveRuntimeConfigMock.mockReturnValue({
-      mode: 'env',
-      featureConfig,
-      ignoredEnvVars: [],
-      unknownKeys: [],
-      maskedForDisplay: featureConfig,
-    });
+    mockState.resolveRuntimeConfigMock.mockReturnValue(featureConfig);
     mockState.startServerMock.mockImplementation((createServer: () => McpServer, isHttp: boolean, options: typeof capturedOptions) => {
       capturedCreateServer = createServer;
       capturedHttpFlag = isHttp;
@@ -96,11 +84,7 @@ describe('index entrypoint', () => {
 
     await importIndexModule();
 
-    expect(mockState.resolveRuntimeConfigMock).toHaveBeenCalledWith(expect.objectContaining({
-      env: process.env,
-      explicitConfigPath: undefined,
-      warn: expect.any(Function),
-    }));
+    expect(mockState.resolveRuntimeConfigMock).toHaveBeenCalledWith(process.env);
     expect(mockState.startServerMock).toHaveBeenCalledTimes(1);
     expect(capturedHttpFlag).toBe(true);
     expect(capturedOptions).toEqual({ ...featureConfig.server, auth: featureConfig.auth });
@@ -113,20 +97,6 @@ describe('index entrypoint', () => {
       isUI: true,
       featureConfig,
     });
-  });
-
-  it('prints masked config and exits before startup in check-config mode', async () => {
-    const consoleLogSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    process.argv = ['node', 'index.js', '--check-config', '/tmp/config.toml'];
-
-    await importIndexModule();
-
-    expect(mockState.resolveRuntimeConfigMock).toHaveBeenCalledWith(expect.objectContaining({
-      explicitConfigPath: '/tmp/config.toml',
-    }));
-    expect(consoleLogSpy).toHaveBeenCalledWith(JSON.stringify(createFeatureConfig(), null, 2));
-    expect(mockState.startServerMock).not.toHaveBeenCalled();
-    expect(mockState.braveMcpServerMock).not.toHaveBeenCalled();
   });
 
   it('logs and exits when BRAVE_API_KEY is missing', async () => {
@@ -146,12 +116,12 @@ describe('index entrypoint', () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     mockState.resolveRuntimeConfigMock.mockImplementation(() => {
-      throw new Error('Config error: guardrail.requestLimit must be a positive integer, got "abc"');
+      throw new Error('Config error: BRAVE_MCP_OAUTH_RESOURCE_URL must not be empty');
     });
 
     await importIndexModule();
 
-    expect(consoleErrorSpy).toHaveBeenCalledWith('Config error: guardrail.requestLimit must be a positive integer, got "abc"');
+    expect(consoleErrorSpy).toHaveBeenCalledWith('Config error: BRAVE_MCP_OAUTH_RESOURCE_URL must not be empty');
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(mockState.startServerMock).not.toHaveBeenCalled();
   });
@@ -173,14 +143,8 @@ describe('index entrypoint', () => {
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     process.argv = ['node', 'index.js', '--http'];
     mockState.resolveRuntimeConfigMock.mockReturnValue({
-      mode: 'env',
-      featureConfig: {
-        ...createFeatureConfig(),
-        auth: { requireAuth: true },
-      },
-      ignoredEnvVars: [],
-      unknownKeys: [],
-      maskedForDisplay: createFeatureConfig(),
+      ...createFeatureConfig(),
+      auth: { requireAuth: true },
     });
 
     await importIndexModule();
@@ -195,14 +159,8 @@ describe('index entrypoint', () => {
   it('warns in stdio mode when HTTP auth config is present', async () => {
     const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mockState.resolveRuntimeConfigMock.mockReturnValue({
-      mode: 'env',
-      featureConfig: {
-        ...createFeatureConfig(),
-        auth: { requireAuth: true, jwt: { jwksUri: 'https://idp.example.com/.well-known/jwks.json' } },
-      },
-      ignoredEnvVars: [],
-      unknownKeys: [],
-      maskedForDisplay: createFeatureConfig(),
+      ...createFeatureConfig(),
+      auth: { requireAuth: true, jwt: { jwksUri: 'https://idp.example.com/.well-known/jwks.json' } },
     });
 
     await importIndexModule();
@@ -215,17 +173,11 @@ describe('index entrypoint', () => {
     const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     process.argv = ['node', 'index.js', '--http'];
     mockState.resolveRuntimeConfigMock.mockReturnValue({
-      mode: 'env',
-      featureConfig: {
-        ...createFeatureConfig(),
-        auth: {
-          httpApiKey: 'legacy-api-key',
-          jwt: { jwksUri: 'https://idp.example.com/.well-known/jwks.json' },
-        },
+      ...createFeatureConfig(),
+      auth: {
+        httpApiKey: 'legacy-api-key',
+        jwt: { jwksUri: 'https://idp.example.com/.well-known/jwks.json' },
       },
-      ignoredEnvVars: [],
-      unknownKeys: [],
-      maskedForDisplay: createFeatureConfig(),
     });
 
     await importIndexModule();
@@ -240,18 +192,12 @@ describe('index entrypoint', () => {
     const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     process.argv = ['node', 'index.js', '--http'];
     mockState.resolveRuntimeConfigMock.mockReturnValue({
-      mode: 'env',
-      featureConfig: {
-        ...createFeatureConfig(),
-        auth: {
-          httpApiKey: 'legacy-api-key',
-          jwt: { jwksUri: 'https://idp.example.com/.well-known/jwks.json' },
-          oauth: { issuer: 'https://idp.example.com', verifyStrategy: 'jwks' },
-        },
+      ...createFeatureConfig(),
+      auth: {
+        httpApiKey: 'legacy-api-key',
+        jwt: { jwksUri: 'https://idp.example.com/.well-known/jwks.json' },
+        oauth: { issuer: 'https://idp.example.com', verifyStrategy: 'jwks' },
       },
-      ignoredEnvVars: [],
-      unknownKeys: [],
-      maskedForDisplay: createFeatureConfig(),
     });
 
     await importIndexModule();
@@ -268,14 +214,8 @@ describe('index entrypoint', () => {
   it('does not warn in stdio mode when only callerId is configured', async () => {
     const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mockState.resolveRuntimeConfigMock.mockReturnValue({
-      mode: 'env',
-      featureConfig: {
-        ...createFeatureConfig(),
-        auth: { callerId: 'ops-session-1' },
-      },
-      ignoredEnvVars: [],
-      unknownKeys: [],
-      maskedForDisplay: createFeatureConfig(),
+      ...createFeatureConfig(),
+      auth: { callerId: 'ops-session-1' },
     });
 
     await importIndexModule();
@@ -307,15 +247,16 @@ describe('index entrypoint', () => {
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
-  it('rejects --check-config without a file path', async () => {
-    process.argv = ['node', 'index.js', '--check-config'];
+  it('rejects unknown options before starting the server', async () => {
+    process.argv = ['node', 'index.js', '--unknown-option'];
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
 
     await importIndexModule();
 
-    expect(consoleErrorSpy).toHaveBeenCalledWith('Error: --check-config requires a file path');
+    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringMatching(/Unknown option '--unknown-option'/));
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(mockState.resolveRuntimeConfigMock).not.toHaveBeenCalled();
+    expect(mockState.startServerMock).not.toHaveBeenCalled();
   });
 });

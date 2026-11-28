@@ -13,7 +13,6 @@ import {
 
 beforeEach(() => {
   vi.resetModules();
-  vi.stubEnv('BRAVE_MCP_CONFIG', undefined);
   vi.stubEnv('BRAVE_API_KEY', 'fixture-brave-key');
   vi.stubEnv('BRAVE_MCP_REQUIRE_AUTH', undefined);
   vi.stubEnv('BRAVE_MCP_HTTP_API_KEY', undefined);
@@ -35,6 +34,22 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+it('blocks browser origins when ALLOWED_ORIGINS is an explicit empty list', async () => {
+  vi.stubEnv('ALLOWED_ORIGINS', '[]');
+  vi.stubEnv('BRAVE_MCP_HTTP_API_KEY', 'fixture-http-key');
+  const { default: handler } = await import('../../src/vercel.js');
+  const url = 'https://mcp.example.com/mcp';
+  const headers = { Host: 'mcp.example.com' };
+
+  const browser = await handler.fetch(new Request(url, {
+    headers: { ...headers, Origin: 'https://browser.example.com' },
+  }));
+  expect(browser.status).toBe(403);
+
+  const direct = await handler.fetch(new Request(url, { headers }));
+  expect(direct.status).toBe(401);
 });
 
 it.each([

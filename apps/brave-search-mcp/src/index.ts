@@ -3,34 +3,11 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import type { FeatureConfig } from './config-loader.js';
 import process from 'node:process';
-import { validateHttpApiKey } from './auth/http-api-key.js';
+import { parseArgs } from 'node:util';
 import { validateTransportAuthConfig } from './auth/startup-validation.js';
 import { resolveRuntimeConfig } from './config-loader.js';
 import { startServer } from './server-utils.js';
 import { BraveMcpServer } from './server.js';
-
-interface CliOptions {
-  checkConfigPath?: string;
-  isHttp: boolean;
-  isUI: boolean;
-}
-
-function parseCliOptions(argv: readonly string[]): CliOptions {
-  const checkConfigIndex = argv.indexOf('--check-config');
-  let checkConfigPath: string | undefined;
-
-  if (checkConfigIndex !== -1) {
-    checkConfigPath = argv[checkConfigIndex + 1];
-    if (!checkConfigPath || checkConfigPath.startsWith('--'))
-      throw new Error('Error: --check-config requires a file path');
-  }
-
-  return {
-    checkConfigPath,
-    isHttp: argv.includes('--http'),
-    isUI: argv.includes('--ui'),
-  };
-}
 
 function createServerFactory(apiKey: string, isUI: boolean, featureConfig: FeatureConfig): () => McpServer {
   return () => {
@@ -46,20 +23,15 @@ function createServerFactory(apiKey: string, isUI: boolean, featureConfig: Featu
 }
 
 async function main(): Promise<void> {
-  const cliOptions = parseCliOptions(process.argv.slice(2));
-  const runtimeConfig = resolveRuntimeConfig({
-    env: process.env,
-    explicitConfigPath: cliOptions.checkConfigPath,
-    warn: message => console.warn(message),
+  const { values: { http: isHttp, ui: isUI } } = parseArgs({
+    args: process.argv.slice(2),
+    allowPositionals: true,
+    options: {
+      http: { type: 'boolean', default: false },
+      ui: { type: 'boolean', default: false },
+    },
   });
-
-  if (cliOptions.checkConfigPath) {
-    const { auth } = runtimeConfig.featureConfig;
-    if (!auth.oauth && !auth.jwt && auth.httpApiKey !== undefined)
-      validateHttpApiKey(auth.httpApiKey);
-    console.log(JSON.stringify(runtimeConfig.maskedForDisplay, null, 2));
-    return;
-  }
+  const featureConfig = resolveRuntimeConfig(process.env);
 
   const braveApiKey = process.env.BRAVE_API_KEY;
   if (!braveApiKey) {
@@ -68,21 +40,18 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (runtimeConfig.mode === 'file' && runtimeConfig.configPath)
-    console.error(`Loaded config file: ${runtimeConfig.configPath}`);
-
   validateTransportAuthConfig(
-    runtimeConfig.featureConfig.auth,
-    cliOptions.isHttp,
+    featureConfig.auth,
+    isHttp,
     message => console.warn(message),
   );
 
   await startServer(
-    createServerFactory(braveApiKey, cliOptions.isUI, runtimeConfig.featureConfig),
-    cliOptions.isHttp,
+    createServerFactory(braveApiKey, isUI, featureConfig),
+    isHttp,
     {
-      ...runtimeConfig.featureConfig.server,
-      auth: runtimeConfig.featureConfig.auth,
+      ...featureConfig.server,
+      auth: featureConfig.auth,
     },
   );
 }
