@@ -136,53 +136,85 @@ http://0.0.0.0:3001/mcp
 
 ### Environment variables
 
-- `BRAVE_API_KEY` (required): Brave Search API key.
-- `PORT` (optional): HTTP port (default: `3001`).
-- `HOST` (optional): Interface to bind to (default: `0.0.0.0`).
-- `ALLOWED_HOSTS` (HTTP mode only): Comma-separated list of allowed hostnames for the HTTP Host header. Loopback bindings default to loopback hostnames when this list is unset.
-  - Example: `ALLOWED_HOSTS=localhost,127.0.0.1,my-app.ngrok-free.app`
-  - Use hostnames only (no scheme/path), e.g. `my-app.ngrok-free.app` not `https://my-app.ngrok-free.app/mcp`
-- `ALLOWED_ORIGINS` (HTTP mode only): Comma-separated list of browser hostnames allowed in the Origin header for `/mcp`. For example, `ALLOWED_ORIGINS=browser.example.com` allows a browser client at `https://browser.example.com` to connect to an MCP endpoint on a different hostname.
-  - Use bare hostnames. Origin matching ignores scheme and port. Set the value to `[]` to reject all browser origins.
-  - When unset, loopback bindings allow browser origins on loopback hostnames and other bindings keep open CORS. A configured list replaces the default. Requests without an Origin header are handled by the Host and authentication policies.
-- `BRAVE_MCP_REQUIRE_AUTH` (HTTP mode only): `true` requires an HTTP authentication mechanism at startup. A configured mechanism always protects `/mcp`.
-- `BRAVE_MCP_HTTP_API_KEY` (HTTP mode only): Static bearer key for incoming MCP requests. Use a key without whitespace or commas. `BRAVE_API_KEY` authenticates the server to Brave Search.
-- `BRAVE_MCP_CALLER_ID`: Caller identifier for local stdio connections.
-- `BRAVE_MCP_JWKS_URI`: JWKS endpoint for JWT authentication.
-- `BRAVE_MCP_AUTH_AUDIENCE`: Expected JWT audience.
-- `BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS`: Allowed JWT clock skew in seconds.
-- `BRAVE_MCP_OAUTH_ISSUER`: Issuer URL for OAuth authentication.
-- `BRAVE_MCP_OAUTH_AUDIENCE`: Expected OAuth access token audience.
-- `BRAVE_MCP_OAUTH_CLIENT_ID`: OAuth client ID.
-- `BRAVE_MCP_OAUTH_CLIENT_SECRET`: OAuth client secret.
-- `BRAVE_MCP_OAUTH_VERIFY_STRATEGY`: `jwks` (default) or `introspect`.
-- `BRAVE_MCP_OAUTH_RESOURCE_URL`: Public HTTPS URL of the MCP endpoint, including `/mcp`.
-- `BRAVE_MCP_OAUTH_REQUIRED_SCOPES` (optional): Comma-separated scopes required for OAuth requests, such as `search:read`.
-- `BRAVE_MCP_POLICY_FILE`: JSON policy file path.
-- `BRAVE_MCP_POLICY_REDACT`: `true` to redact matched text instead of blocking it.
-- `BRAVE_MCP_REQUEST_LIMIT`: Positive integer request cap. The usage count persists across tool calls in a stdio connection. Persistence across HTTP requests is pending.
-- `BRAVE_MCP_WINDOW_SECONDS`: Non-negative integer rolling window size.
-- `BRAVE_MCP_COOLDOWN_SECONDS`: Non-negative integer cooldown after the limit is exceeded.
-- `BRAVE_MCP_AUDIT_LOG`: `true` to emit audit logs.
-- `BRAVE_MCP_AUDIT_LOG_RAW`: `true` to include raw query text in audit logs.
-- `BRAVE_MCP_AUDIT_HMAC_SECRET`: Reserved for keyed audit fingerprints.
-- `BRAVE_MCP_REQUIRE_JUSTIFICATION`: `true` to reject tool calls without a `justification` string.
+Set `BRAVE_API_KEY` for every deployment. The other requirements depend on your transport, hosting environment, and authentication method.
 
-Examples:
+#### General and stdio settings
+
+| Variable | Required when | Default if unset | Purpose |
+| --- | --- | --- | --- |
+| `BRAVE_API_KEY` | Always | None | Authenticates the server to Brave Search. |
+| `BRAVE_MCP_CALLER_ID` | Optional | None | Sets a caller identifier for local stdio connections. |
+| `BRAVE_MCP_UI` | Optional | `false` | Vercel only. Set to `true` to serve widget resources. For the CLI, use `--ui`. |
+
+#### HTTP networking
+
+| Variable | Required when | Default if unset | Purpose |
+| --- | --- | --- | --- |
+| `HOST` | Optional | `0.0.0.0` | Sets the bind address for standalone HTTP. |
+| `PORT` | Optional | `3001` | Sets the listening port for standalone HTTP. |
+| `ALLOWED_HOSTS` | Optional | Loopback hostnames on loopback bindings. Any hostname otherwise. | Restricts the HTTP `Host` header to a list of hostnames. |
+| `ALLOWED_ORIGINS` | Optional | Loopback origins on loopback bindings. Open CORS otherwise. | Restricts browser `Origin` headers on `/mcp` to a list of hostnames. |
+
+Use comma-separated hostnames such as `localhost,127.0.0.1,my-app.ngrok-free.app`. A configured list replaces the default. For example, `ALLOWED_ORIGINS=browser.example.com` allows a browser at `https://browser.example.com` to connect to `/mcp` on a different hostname.
+
+Origin matching ignores the scheme and port. Set `ALLOWED_ORIGINS=[]` to reject all browser origins. Requests without an `Origin` header still follow the host and authentication rules.
+
+To run the HTTP server locally and allow loopback hosts, use the following command.
 
 ```bash
-# Local only
-HOST=127.0.0.1 ALLOWED_HOSTS=localhost,127.0.0.1 BRAVE_API_KEY="your_key_here" npx -y brave-search-mcp --http
+HOST=127.0.0.1 ALLOWED_HOSTS=localhost,127.0.0.1 \
+  BRAVE_API_KEY="your_brave_api_key_here" npx -y brave-search-mcp --http
 ```
+
+To run with an ngrok tunnel and serve widget resources, add your tunnel hostname to `ALLOWED_HOSTS` and pass `--ui`.
 
 ```bash
-# Local with ngrok tunnel
-HOST=127.0.0.1 ALLOWED_HOSTS=localhost,127.0.0.1,my-app.ngrok-free.app BRAVE_API_KEY="your_key_here" npx -y brave-search-mcp --http --ui
+HOST=127.0.0.1 ALLOWED_HOSTS=localhost,127.0.0.1,my-app.ngrok-free.app \
+  BRAVE_API_KEY="your_brave_api_key_here" npx -y brave-search-mcp --http --ui
 ```
 
-The server uses environment variables for configuration and ignores the former TOML setting `BRAVE_MCP_CONFIG`. Before upgrading from TOML, move settings from the file to environment variables and review any values the file previously overrode. Remove `--check-config` from CI and deployment scripts because the CLI rejects the flag and exits with status `1`.
+#### HTTP authentication
 
-Standalone HTTP accepts anonymous requests by default when no authentication mechanism is configured. Set `BRAVE_MCP_REQUIRE_AUTH=true` to require one.
+Standalone HTTP accepts anonymous requests when you leave authentication unconfigured. Vercel always requires an HTTP authentication mechanism. Any configured mechanism protects `/mcp`.
+
+| Variable | Required when | Default if unset | Purpose |
+| --- | --- | --- | --- |
+| `BRAVE_MCP_REQUIRE_AUTH` | Optional | `false` on standalone HTTP | Set to `true` to require an authentication mechanism at startup. |
+| `BRAVE_MCP_HTTP_API_KEY` | Using static bearer authentication | None | Sets the bearer key for incoming MCP requests. Use a key without whitespace or commas. |
+| `BRAVE_MCP_JWKS_URI` | Configuring JSON Web Token (JWT) authentication | None | Sets the JSON Web Key Set (JWKS) endpoint for JWT verification. |
+| `BRAVE_MCP_AUTH_AUDIENCE` | Using JWT authentication on Vercel | None | Sets the expected JWT audience. |
+| `BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS` | Optional | `30` | Sets the clock skew tolerance for JWT verification in seconds. |
+| `BRAVE_MCP_OAUTH_ISSUER` | Configuring OAuth authentication | None | Sets the OAuth issuer URL. |
+| `BRAVE_MCP_OAUTH_AUDIENCE` | See OAuth requirements below | Resource URL, if set | Sets the expected OAuth access token audience. |
+| `BRAVE_MCP_OAUTH_RESOURCE_URL` | See OAuth requirements below | None | Sets the public HTTPS MCP endpoint URL, including `/mcp`, for resource discovery. |
+| `BRAVE_MCP_OAUTH_VERIFY_STRATEGY` | Optional | `jwks` | Chooses token verification by `jwks` or `introspect`. |
+| `BRAVE_MCP_OAUTH_CLIENT_ID` | Using introspection or setting a client secret | None | Sets the OAuth client ID. |
+| `BRAVE_MCP_OAUTH_CLIENT_SECRET` | Using introspection | None | Sets the OAuth client secret. |
+| `BRAVE_MCP_OAUTH_REQUIRED_SCOPES` | Optional | No required scopes | Sets comma-separated scopes, such as `search:read`, that an OAuth token must include. |
+
+OAuth on Vercel and OAuth scope enforcement both require an explicit audience, a resource URL, or both.
+
+#### Policy, limits, and audit logging
+
+| Variable | Required when | Default if unset | Purpose |
+| --- | --- | --- | --- |
+| `BRAVE_MCP_POLICY_FILE` | Optional | No query policy | Points to a JSON file such as `policy.json` that lists phrases and patterns to filter. |
+| `BRAVE_MCP_POLICY_REDACT` | Optional | `false` | Set to `true` to redact matching text. The default policy action blocks calls with matching text. |
+| `BRAVE_MCP_REQUEST_LIMIT` | Optional | No request cap | Sets a positive integer cap on tool calls. Fallback calls are exempt. |
+| `BRAVE_MCP_WINDOW_SECONDS` | Optional | `0` | Sets the rolling window in seconds. Use `0` to count all calls in the connection. |
+| `BRAVE_MCP_COOLDOWN_SECONDS` | Optional | `0` | Sets how many seconds to block calls after they exceed the rolling limit. Use `0` to skip the cooldown. |
+| `BRAVE_MCP_REQUIRE_JUSTIFICATION` | Optional | `false` | Set to `true` to require a non-empty `justification` string on tool calls. |
+| `BRAVE_MCP_AUDIT_LOG` | Optional | `false` | Set to `true` to emit audit logs. |
+| `BRAVE_MCP_AUDIT_LOG_RAW` | Optional | `false` | Set to `true` to include raw query text and URLs in audit logs. |
+| `BRAVE_MCP_AUDIT_HMAC_SECRET` | Reserved | None | Leave unset. This setting is reserved for keyed audit fingerprints. |
+
+The request cap tracks tool calls across a stdio connection. Each HTTP request starts with a fresh count.
+
+#### Migrate from TOML
+
+Before upgrading from TOML, move your server settings to environment variables and review any values the file previously overrode. The server ignores `BRAVE_MCP_CONFIG`. If you set `file` under `[policy]` in TOML, point `BRAVE_MCP_POLICY_FILE` to the same JSON policy file.
+
+Remove `--check-config` from CI and deployment scripts because the CLI rejects the flag and exits with status `1`.
 
 ### HTTP authentication responses
 
