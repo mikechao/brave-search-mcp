@@ -18,3 +18,11 @@ export function getMetaStructuredContent<T>(result: CallToolResult): T {
   expect(meta?.structuredContent).toBeDefined();
   return meta?.structuredContent as T;
 }
+
+export function getStructuredContent<T>(result: CallToolResult): T {
+  expect(result.isError).toBeFalsy();
+  expect(result.structuredContent).toBeDefined();
+  const text = getFirstTextContent(result);
+  expect(text).toBe(JSON.stringify(result.structuredContent));
+  return result.structuredContent as T;
+}

@@ -5,6 +5,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
 import { connectStdio } from '../helpers/v2-stdio-client.js';
+import { getStructuredContent } from '../unit/tool-result-helpers.js';
 
 /**
  * Integration tests for Brave Search MCP Server using MockBraveSearch.
@@ -42,6 +43,8 @@ describe('brave search mcp server integration (mocked)', () => {
 
       expect(toolNames).toEqual(expect.arrayContaining(expectedToolNames));
       expect(tools.tools).toHaveLength(expectedToolNames.length);
+      for (const tool of tools.tools)
+        expect(tool.outputSchema).toMatchObject({ type: 'object' });
     });
   });
 
@@ -119,59 +122,26 @@ describe('brave search mcp server integration (mocked)', () => {
   }, 30_000);
 
   describe('tool execution with mocks', () => {
-    it(`${TOOL_NAMES.web} should return mocked results`, async () => {
-      const result = await client.callTool({ name: TOOL_NAMES.web, arguments: {
-        query: 'test query',
-        count: 3,
-      } });
+    it.each([
+      { name: TOOL_NAMES.web, field: 'items', expectedItem: { title: 'Test Result 1' } },
+      { name: TOOL_NAMES.image, field: 'items', expectedItem: { title: 'Test Image 1' } },
+      { name: TOOL_NAMES.news, field: 'items', expectedItem: { title: 'Test News Article' } },
+      { name: TOOL_NAMES.video, field: 'items', expectedItem: { title: 'Test Video' } },
+      { name: TOOL_NAMES.local, field: 'webFallbackItems', expectedItem: { title: 'Test Result 1' } },
+      {
+        name: TOOL_NAMES.llmContext,
+        field: 'items',
+        expectedItem: { title: 'Test Context', snippets: [{ details: [true, null] }, 'A test snippet.'] },
+      },
+    ])('$name returns schema-validated structured results', async ({ name, field, expectedItem }) => {
+      const args = name === TOOL_NAMES.llmContext
+        ? { query: 'test query', responseMode: 'full' }
+        : { query: 'test query', count: 3 };
+      const result = await client.callTool({ name, arguments: args });
 
-      // Result should have content from mock
-      expect(result).toBeDefined();
-      expect('content' in result).toBe(true);
-      if ('content' in result) {
-        const content = result.content as { type: string }[];
-        expect(content).toBeDefined();
-        expect(content.length).toBeGreaterThan(0);
-        // Should be text content
-        expect(content[0].type).toBe('text');
-      }
-    }, 30000);
-
-    it(`${TOOL_NAMES.image} should return mocked results`, async () => {
-      const result = await client.callTool({ name: TOOL_NAMES.image, arguments: {
-        query: 'test image',
-        count: 3,
-      } });
-
-      expect(result).toBeDefined();
-      expect('content' in result).toBe(true);
-      expect('isError' in result ? result.isError : false).not.toBe(true);
-      if ('content' in result) {
-        const content = result.content as Array<{ type: string; text?: string }>;
-        expect(content).toBeDefined();
-        expect(content[0]?.type).toBe('text');
-        expect(content[0]?.text).toContain('Title: Test Image 1');
-      }
-    }, 30000);
-
-    it(`${TOOL_NAMES.news} should return mocked results`, async () => {
-      const result = await client.callTool({ name: TOOL_NAMES.news, arguments: {
-        query: 'test news',
-        count: 3,
-      } });
-
-      expect(result).toBeDefined();
-      expect('content' in result).toBe(true);
-    }, 30000);
-
-    it(`${TOOL_NAMES.video} should return mocked results`, async () => {
-      const result = await client.callTool({ name: TOOL_NAMES.video, arguments: {
-        query: 'test video',
-        count: 3,
-      } });
-
-      expect(result).toBeDefined();
-      expect('content' in result).toBe(true);
+      expect(getStructuredContent(result)).toMatchObject({
+        [field]: expect.arrayContaining([expect.objectContaining(expectedItem)]),
+      });
     }, 30000);
 
     it('denies requests without justification when enforcement is enabled', async () => {

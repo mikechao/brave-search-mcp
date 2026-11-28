@@ -34,6 +34,7 @@ interface StandardToolRegistrationTarget {
   name: string;
   description: string;
   inputSchema: StandardSchemaWithJSON;
+  outputSchema: StandardSchemaWithJSON;
   execute: (input: never) => Promise<CallToolResult>;
 }
 
@@ -187,6 +188,7 @@ export class BraveMcpServer {
       {
         description: tool.description,
         inputSchema: tool.inputSchema,
+        outputSchema: tool.outputSchema,
         annotations: READ_ONLY_TOOL_ANNOTATIONS,
       },
       (input, context) => withMcpLogger(context, () => tool.execute(input as never)),

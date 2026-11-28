@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { TOOL_NAMES } from '../tool-catalog.js';
 import { OPENAI_CDN_RESOURCE_DOMAIN } from '../ui-config.js';
 import {
-  buildStructuredToolResult,
+  buildSearchToolResult,
   buildToolErrorResult,
   executeTool,
   getErrorMessage,
@@ -46,6 +46,7 @@ export class BraveImageSearchTool {
   public readonly name = TOOL_NAMES.image;
   public readonly description = 'A tool for searching the web for images using the Brave Search API.';
   public readonly inputSchema = imageSearchInputSchema;
+  public readonly outputSchema = imageSearchOutputSchema;
 
   public readonly uiSpec: UiToolSpecConfig = {
     mcpAppResourceUri: 'ui://brave-image-search/mcp-app.html',
@@ -107,37 +108,31 @@ export class BraveImageSearchTool {
     });
     if (!imageResults.results || imageResults.results.length === 0) {
       this.logMessage(`No image results found for "${query}"`, 'info');
-      const text = `No image results found for "${query}"`;
-      return buildStructuredToolResult(
-        text,
-        this.isUI
-          ? {
-              query,
-              count: 0,
-              items: [],
-            }
-          : undefined,
+      return buildSearchToolResult(
+        { query, count: 0, items: [] },
+        this.isUI ? `No image results found for "${query}"` : undefined,
       );
     }
     this.logMessage(`Found ${imageResults.results.length} images for "${query}"`, 'debug');
     const imageItems: BraveImageSearchItem[] = [];
     for (const result of imageResults.results) {
       // Use thumbnail.src (proxied through imgs.search.brave.com) for CSP compatibility
-      const thumbnailSrc = result.thumbnail?.src;
-      if (!thumbnailSrc)
-        continue; // Skip results without thumbnails
+      const thumbnail = result.thumbnail;
+      const pageUrl = result.url;
+      if (!thumbnail?.src || !pageUrl)
+        continue;
 
       imageItems.push({
-        title: result.title,
-        pageUrl: result.url,
-        imageUrl: thumbnailSrc,
-        source: result.source,
-        confidence: result.confidence,
-        width: result.thumbnail?.width,
-        height: result.thumbnail?.height,
+        title: result.title ?? '',
+        pageUrl,
+        imageUrl: thumbnail.src,
+        source: result.source ?? '',
+        confidence: result.confidence ?? undefined,
+        width: thumbnail.width ?? undefined,
+        height: thumbnail.height ?? undefined,
       });
     }
-    const contentText = this.isUI
+    const widgetText = this.isUI
       ? `Found ${imageItems.length} image results for "${query}". `
       + 'IMPORTANT: You CANNOT see the image titles, sources, URLs, metadata, or pixel contents. '
       + 'The user sees an image widget, but you have NO information about the individual results. '
@@ -145,26 +140,10 @@ export class BraveImageSearchTool {
       + 'Simply tell the user the images are displayed in the widget and wait for them to share details. '
       + 'Tell the user to click the + icon on any image to add it to the conversation, '
       + 'then you will be able to discuss that specific image.'
-      : imageItems
-          .map((item, index) => (
-            `${index + 1}: Title: ${item.title}\n`
-            + `URL: ${item.pageUrl}\n`
-            + `Image URL: ${item.imageUrl}\n`
-            + `Source: ${item.source}\n`
-            + `Confidence: ${item.confidence ?? 'N/A'}\n`
-            + `Width: ${item.width ?? 'N/A'}\n`
-            + `Height: ${item.height ?? 'N/A'}`
-          ))
-          .join('\n\n');
-    return buildStructuredToolResult(
-      contentText,
-      this.isUI
-        ? {
-            query,
-            count: imageItems.length,
-            items: imageItems,
-          }
-        : undefined,
+      : undefined;
+    return buildSearchToolResult(
+      { query, count: imageItems.length, items: imageItems },
+      widgetText,
     );
   }
 }

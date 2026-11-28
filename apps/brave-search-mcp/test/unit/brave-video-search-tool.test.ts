@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
 import { BraveVideoSearchTool } from '../../src/tools/BraveVideoSearchTool.js';
 import { createMockBraveSearch } from '../mocks/index.js';
-import { getFirstTextContent, getMetaStructuredContent } from './tool-result-helpers.js';
+import { getFirstTextContent, getMetaStructuredContent, getStructuredContent } from './tool-result-helpers.js';
 
 interface VideoStructuredContent {
   query: string;
@@ -36,7 +36,7 @@ function createLogStub() {
 }
 
 describe('braveVideoSearchTool', () => {
-  it('forwards strict safesearch and formats non-UI output', async () => {
+  it('forwards strict safesearch and returns structured results', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
     const tool = new BraveVideoSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
@@ -97,12 +97,11 @@ describe('braveVideoSearchTool', () => {
       freshness: 'pm',
     });
 
-    const text = getFirstTextContent(result);
-    expect(text).toContain('1: Title: Advanced TypeScript');
-    expect(text).toContain('Requires subscription');
-    expect(text).toContain('Tags: typescript, advanced');
-    expect(text).toContain('2: Title: No Extras');
-    expect(text).toContain('Creator: Plain Creator');
+    const { items } = getStructuredContent<VideoStructuredContent>(result);
+    expect(items).toMatchObject([
+      { title: 'Advanced TypeScript', requiresSubscription: true, tags: ['typescript', 'advanced'] },
+      { title: 'No Extras', creator: 'Plain Creator' },
+    ]);
   });
 
   it('returns UI metadata with embed extraction for youtube and vimeo', async () => {

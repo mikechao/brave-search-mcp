@@ -26,6 +26,16 @@ function createServer(): McpServer {
 
   // Create mock BraveSearch with predefined responses
   const mockBraveSearch = createMockBraveSearch();
+  mockBraveSearch.llmContextSearch.mockResolvedValue({
+    grounding: {
+      generic: [{
+        title: 'Test Context',
+        url: 'https://example.com/context',
+        snippets: ['{"details":[true,null]}', 'A test snippet.'],
+      }],
+    },
+    sources: {},
+  });
 
   // Create server with injected mock
   return new BraveMcpServer(

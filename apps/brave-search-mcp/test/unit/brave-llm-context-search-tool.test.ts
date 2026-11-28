@@ -3,7 +3,11 @@ import type { ToolInterceptor } from '../../src/tools/tool-helpers.js';
 import { describe, expect, it, vi } from 'vitest';
 import { BraveLLMContextSearchTool } from '../../src/tools/BraveLLMContextSearchTool.js';
 import { createMockBraveSearch } from '../mocks/index.js';
-import { getFirstTextContent } from './tool-result-helpers.js';
+import { getFirstTextContent, getStructuredContent } from './tool-result-helpers.js';
+
+interface ContextSearchOutput {
+  items: Array<{ title: string; url: string; age?: string; snippets: unknown[] }>;
+}
 
 function createLogStub() {
   return vi.fn();
@@ -54,14 +58,13 @@ describe('braveLLMContextSearchTool', () => {
       context_threshold_mode: 'balanced',
     });
 
-    const text = getFirstTextContent(result);
-    const parsedLine = JSON.parse(text);
-    expect(parsedLine).toEqual({
+    const { items } = getStructuredContent<ContextSearchOutput>(result);
+    expect(items).toEqual([{
       title: 'Banana science',
       url: 'https://example.com/banana',
       age: 'Monday, January 01, 2024',
       snippets: ['Bananas turn yellow as chlorophyll breaks down.'],
-    });
+    }]);
   });
 
   it('filters noisy snippets, deduplicates, and truncates in compact mode', async () => {
@@ -94,11 +97,10 @@ describe('braveLLMContextSearchTool', () => {
       maximumNumberOfSnippetsPerUrl: 8,
     });
 
-    const text = getFirstTextContent(result);
-    const parsed = JSON.parse(text);
-    expect(parsed.snippets.length).toBeGreaterThan(0);
-    expect(parsed.snippets.length).toBeLessThanOrEqual(2);
-    for (const snippet of parsed.snippets as string[]) {
+    const { items: [item] } = getStructuredContent<ContextSearchOutput>(result);
+    expect(item.snippets.length).toBeGreaterThan(0);
+    expect(item.snippets.length).toBeLessThanOrEqual(2);
+    for (const snippet of item.snippets as string[]) {
       expect(snippet.length).toBeLessThanOrEqual(90);
       expect(snippet.toLowerCase()).not.toContain('@graph');
       expect(snippet.toLowerCase()).not.toContain('table of contents');
@@ -135,7 +137,7 @@ describe('braveLLMContextSearchTool', () => {
 
     const text = getFirstTextContent(result);
     expect(text.length).toBeLessThanOrEqual(140);
-    expect(text.split('\n')).toHaveLength(1);
+    expect(getStructuredContent<ContextSearchOutput>(result).items).toHaveLength(1);
   });
 
   it('supports full mode with raw snippet payloads', async () => {
@@ -171,10 +173,9 @@ describe('braveLLMContextSearchTool', () => {
       context_threshold_mode: 'disabled',
     });
 
-    const text = getFirstTextContent(result);
-    const parsed = JSON.parse(text);
-    expect(parsed.snippets[0]).toEqual({ foo: 'bar' });
-    expect(parsed.snippets[1]).toBe('plain text snippet');
+    const { items: [item] } = getStructuredContent<ContextSearchOutput>(result);
+    expect(item.snippets[0]).toEqual({ foo: 'bar' });
+    expect(item.snippets[1]).toBe('plain text snippet');
   });
 
   it('uses the url itself for retrieval and filters to exact URL matches', async () => {
@@ -215,16 +216,15 @@ describe('braveLLMContextSearchTool', () => {
       context_threshold_mode: 'balanced',
     });
 
-    const text = getFirstTextContent(result);
-    const lines = text.split('\n');
-    expect(lines).toHaveLength(1);
-    const parsed = JSON.parse(lines[0]);
-    expect(parsed.url).toBe('https://example.com/target');
-    expect(parsed.title).toBe('Target page');
-    expect(parsed.snippets).toEqual(['Target snippet one.']);
+    const { items } = getStructuredContent<ContextSearchOutput>(result);
+    expect(items).toEqual([{
+      url: 'https://example.com/target',
+      title: 'Target page',
+      snippets: ['Target snippet one.'],
+    }]);
   });
 
-  it('returns explicit message when url filter has no matches', async () => {
+  it('returns an empty result when url filter has no matches', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
     const tool = new BraveLLMContextSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
@@ -247,10 +247,10 @@ describe('braveLLMContextSearchTool', () => {
       url: 'https://example.com/target',
     });
 
-    expect(getFirstTextContent(result)).toBe('No context snippets found for URL "https://example.com/target" with query "banana ripening"');
+    expect(getStructuredContent(result)).toEqual({ items: [] });
   });
 
-  it('returns explicit message when compact mode filters away every snippet', async () => {
+  it('returns an empty result when compact mode filters away every snippet', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
     const tool = new BraveLLMContextSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
@@ -276,14 +276,14 @@ describe('braveLLMContextSearchTool', () => {
       query: 'banana ripening',
     });
 
-    expect(getFirstTextContent(result)).toBe('No context results found for "banana ripening"');
+    expect(getStructuredContent(result)).toEqual({ items: [] });
     expect(log).toHaveBeenCalledWith(
       'No LLM context results found for "banana ripening"',
       'info',
     );
   });
 
-  it('returns explicit message when compact mode filters away every snippet for a targeted url', async () => {
+  it('returns an empty result when compact mode filters away every snippet for a targeted url', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
     const tool = new BraveLLMContextSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
@@ -315,14 +315,14 @@ describe('braveLLMContextSearchTool', () => {
       url: 'https://example.com/target',
     });
 
-    expect(getFirstTextContent(result)).toBe('No context snippets found for URL "https://example.com/target" with query "banana ripening"');
+    expect(getStructuredContent(result)).toEqual({ items: [] });
     expect(log).toHaveBeenCalledWith(
       'No LLM context snippets found for URL "https://example.com/target" with query "banana ripening"',
       'info',
     );
   });
 
-  it('returns explicit message when compact output budget cannot fit the first line', async () => {
+  it('returns an empty result when compact output budget cannot fit the first line', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
     const tool = new BraveLLMContextSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
@@ -345,7 +345,7 @@ describe('braveLLMContextSearchTool', () => {
       maxOutputChars: 1000,
     });
 
-    expect(getFirstTextContent(result)).toBe('No context results found for "banana ripening"');
+    expect(getStructuredContent(result)).toEqual({ items: [] });
     expect(log).toHaveBeenCalledWith(
       'No LLM context results found for "banana ripening"',
       'info',

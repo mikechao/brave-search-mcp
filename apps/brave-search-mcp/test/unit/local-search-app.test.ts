@@ -85,4 +85,19 @@ describe('localSearchApp', () => {
     expect(markup).toMatch(/<button[^>]*(?:disabled=""[^>]*aria-label="Next page"|aria-label="Next page"[^>]*disabled="")/);
     expect(markup).not.toContain('No fallback results');
   });
+
+  it('shows a failed web fallback as an error', () => {
+    const markup = renderToStaticMarkup(createElement(LocalSearchApp, createProps({
+      query: 'coffee',
+      count: 3,
+      items: [],
+      webFallbackItems: [],
+      fallbackToWeb: true,
+      error: 'Brave Search returned 503',
+    })));
+
+    expect(markup).toContain('Brave Search returned 503');
+    expect(markup).not.toContain('No fallback results');
+    expect(markup).not.toContain('Showing web search results instead.');
+  });
 });

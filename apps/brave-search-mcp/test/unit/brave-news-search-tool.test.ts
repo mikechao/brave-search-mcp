@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
 import { BraveNewsSearchTool } from '../../src/tools/BraveNewsSearchTool.js';
 import { createMockBraveSearch } from '../mocks/index.js';
-import { getFirstTextContent, getMetaStructuredContent } from './tool-result-helpers.js';
+import { getFirstTextContent, getMetaStructuredContent, getStructuredContent } from './tool-result-helpers.js';
 
 interface NewsStructuredContent {
   query: string;
@@ -31,7 +31,7 @@ function createLogStub() {
 }
 
 describe('braveNewsSearchTool', () => {
-  it('forwards options, sorts by pageAge, and formats non-UI text', async () => {
+  it('forwards options, sorts by pageAge, and returns structured results', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
     const tool = new BraveNewsSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
@@ -80,10 +80,8 @@ describe('braveNewsSearchTool', () => {
       freshness: 'pw',
     });
 
-    const text = getFirstTextContent(result);
-    expect(text).toContain('1: Title: Newest story');
-    expect(text).toContain('2: Title: Older story');
-    expect(text.indexOf('Newest story')).toBeLessThan(text.indexOf('Older story'));
+    const { items } = getStructuredContent<NewsStructuredContent>(result);
+    expect(items.map(item => item.title)).toEqual(['Newest story', 'Older story']);
   });
 
   it('returns UI content and structured metadata with sorted items', async () => {
@@ -260,21 +258,9 @@ describe('braveNewsSearchTool', () => {
     } as unknown as Awaited<ReturnType<BraveSearch['newsSearch']>>);
 
     const result = await tool.executeCore({ query: 'test', count: 10, offset: 0 });
-    const text = getFirstTextContent(result);
-
-    // Verify ordering: recent > middle > old > (invalid and empty at end)
-    const recentIdx = text.indexOf('Valid recent date');
-    const middleIdx = text.indexOf('Valid middle date');
-    const oldIdx = text.indexOf('Valid old date');
-    const invalidIdx = text.indexOf('Invalid date');
-    const emptyIdx = text.indexOf('Empty pageAge');
-
-    // Valid dates should be ordered correctly (recent first)
-    expect(recentIdx).toBeLessThan(middleIdx);
-    expect(middleIdx).toBeLessThan(oldIdx);
-
-    // Invalid and empty pageAge should come after all valid dates
-    expect(oldIdx).toBeLessThan(invalidIdx);
-    expect(oldIdx).toBeLessThan(emptyIdx);
+    const { items } = getStructuredContent<NewsStructuredContent>(result);
+    const titles = items.map(item => item.title);
+    expect(titles.slice(0, 3)).toEqual(['Valid recent date', 'Valid middle date', 'Valid old date']);
+    expect(titles.slice(3)).toEqual(expect.arrayContaining(['Invalid date', 'Empty pageAge']));
   });
 });

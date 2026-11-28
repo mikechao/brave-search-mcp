@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
 import { BraveWebSearchTool } from '../../src/tools/BraveWebSearchTool.js';
 import { createMockBraveSearch } from '../mocks/index.js';
-import { getFirstTextContent, getMetaStructuredContent } from './tool-result-helpers.js';
+import { getFirstTextContent, getMetaStructuredContent, getStructuredContent } from './tool-result-helpers.js';
 
 interface WebStructuredContent {
   query: string;
@@ -30,7 +30,7 @@ function createLogStub() {
 }
 
 describe('braveWebSearchTool', () => {
-  it('forwards strict safesearch and formats non-UI results', async () => {
+  it('forwards strict safesearch and returns structured results', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
     const tool = new BraveWebSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
@@ -82,11 +82,11 @@ describe('braveWebSearchTool', () => {
       safesearch: SafeSearchLevel.Strict,
       freshness: 'pm',
     });
-    const text = getFirstTextContent(result);
-    expect(text).toContain('1: Title: Result A');
-    expect(text).toContain('2: Title: Result B');
-    expect(text).toContain('URL: https://example.com/a');
-    expect(text).toContain('Description: Beta result');
+    const { items } = getStructuredContent<WebStructuredContent>(result);
+    expect(items).toMatchObject([
+      { title: 'Result A', url: 'https://example.com/a' },
+      { title: 'Result B', description: 'Beta result' },
+    ]);
   });
 
   it('returns UI guidance text and structured metadata', async () => {

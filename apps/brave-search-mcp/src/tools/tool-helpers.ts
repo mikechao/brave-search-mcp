@@ -108,7 +108,7 @@ interface BuildPagedStructuredContentInput<TItem, TExtra extends object> {
   items: TItem[];
   offset?: number;
   returnedCount?: number;
-  moreResultsAvailable?: boolean;
+  moreResultsAvailable?: boolean | null;
   extra?: TExtra;
 }
 
@@ -189,6 +189,34 @@ export function buildStructuredToolResult<TStructuredContent extends object>(
   return result;
 }
 
+export function buildSearchToolResult(
+  structuredContent: Record<string, unknown>,
+  widgetText?: string,
+): CallToolResult {
+  if (widgetText !== undefined)
+    return buildStructuredToolResult(widgetText, structuredContent);
+
+  return {
+    content: [{ type: 'text', text: JSON.stringify(structuredContent) }],
+    structuredContent,
+  };
+}
+
+export function normalizeSearchThumbnail(thumbnail?: {
+  src?: string | null;
+  height?: number | null;
+  width?: number | null;
+} | null) {
+  if (!thumbnail?.src)
+    return undefined;
+
+  return {
+    src: thumbnail.src,
+    height: thumbnail.height ?? undefined,
+    width: thumbnail.width ?? undefined,
+  };
+}
+
 export function buildPagedStructuredContent<
   TItem,
   TExtra extends object = Record<string, never>,
@@ -207,7 +235,7 @@ export function buildPagedStructuredContent<
     pageSize: count,
     returnedCount: returnedCount ?? items.length,
     ...(offset !== undefined ? { offset } : {}),
-    ...(moreResultsAvailable !== undefined ? { moreResultsAvailable } : {}),
+    ...(moreResultsAvailable != null ? { moreResultsAvailable } : {}),
     items,
     ...(extra ?? {} as TExtra),
   };

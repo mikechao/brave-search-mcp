@@ -8,12 +8,13 @@ import { TOOL_NAMES } from '../tool-catalog.js';
 import { OPENAI_CDN_RESOURCE_DOMAIN } from '../ui-config.js';
 import {
   buildPagedStructuredContent,
-  buildStructuredToolResult,
+  buildSearchToolResult,
   buildToolErrorResult,
   executeTool,
   freshnessInputSchema,
   getErrorMessage,
   justificationInputSchema,
+  normalizeSearchThumbnail,
   webSearchOutputSchema,
 } from './tool-helpers.js';
 
@@ -37,6 +38,7 @@ export class BraveWebSearchTool {
     + 'Maximum 20 results per request.';
 
   public readonly inputSchema = webSearchInputSchema;
+  public readonly outputSchema = webSearchOutputSchema;
 
   public readonly uiSpec: UiToolSpecConfig = {
     mcpAppResourceUri: 'ui://brave-web-search/mcp-app.html',
@@ -98,22 +100,19 @@ export class BraveWebSearchTool {
       safesearch: SafeSearchLevel.Strict,
       ...(freshness ? { freshness } : {}),
     });
-    const moreResultsAvailable = results.query.more_results_available;
+    const moreResultsAvailable = results.query?.more_results_available;
 
     if (!results.web || results.web?.results.length === 0) {
       this.logMessage(`No results found for "${query}"`, 'info');
-      const text = `No results found for "${query}"`;
-      return buildStructuredToolResult(
-        text,
-        this.isUI
-          ? buildPagedStructuredContent({
-              query,
-              count: requestedCount,
-              offset,
-              items: [],
-              moreResultsAvailable,
-            })
-          : undefined,
+      return buildSearchToolResult(
+        buildPagedStructuredContent({
+          query,
+          count: requestedCount,
+          offset,
+          items: [],
+          moreResultsAvailable,
+        }),
+        this.isUI ? `No results found for "${query}"` : undefined,
       );
     }
 
@@ -132,23 +131,15 @@ export class BraveWebSearchTool {
       webItems.push({
         title: webResult.title,
         url: webResult.url,
-        description: webResult.description,
+        description: webResult.description ?? '',
         domain: webResult.meta_url?.netloc ?? webResult.meta_url?.hostname ?? '',
-        favicon: webResult.meta_url?.favicon,
-        age: webResult.age,
-        thumbnail: webResult.thumbnail
-          ? {
-              src: webResult.thumbnail.src,
-              height: webResult.thumbnail.height,
-              width: webResult.thumbnail.width,
-            }
-          : undefined,
+        favicon: webResult.meta_url?.favicon ?? undefined,
+        age: webResult.age ?? undefined,
+        thumbnail: normalizeSearchThumbnail(webResult.thumbnail),
       });
     }
 
-    // In UI mode, return minimal text - widget controls model context
-    // In non-UI mode, return full result details for the model
-    const contentText = this.isUI
+    const widgetText = this.isUI
       ? `Found ${webItems.length} web results for "${query}". `
       + 'IMPORTANT: You CANNOT see the result titles, URLs, or descriptions. '
       + 'The user sees a widget with the results, but you have NO information about them. '
@@ -156,23 +147,17 @@ export class BraveWebSearchTool {
       + 'Simply tell the user the results are displayed in the widget and wait for them to share details. '
       + 'Tell the user to click the + icon on any result to add it to the conversation, '
       + 'then you will be able to see and discuss that result.'
-      : webItems
-          .map((item, index) => (
-            `${index + 1}: Title: ${item.title}\nURL: ${item.url}\nDescription: ${item.description}`
-          ))
-          .join('\n\n');
+      : undefined;
 
-    return buildStructuredToolResult(
-      contentText,
-      this.isUI
-        ? buildPagedStructuredContent({
-            query,
-            count: requestedCount,
-            offset,
-            moreResultsAvailable,
-            items: webItems,
-          })
-        : undefined,
+    return buildSearchToolResult(
+      buildPagedStructuredContent({
+        query,
+        count: requestedCount,
+        offset,
+        moreResultsAvailable,
+        items: webItems,
+      }),
+      widgetText,
     );
   }
 }

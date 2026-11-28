@@ -4,14 +4,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
 import { BraveImageSearchTool } from '../../src/tools/BraveImageSearchTool.js';
 import { createMockBraveSearch } from '../mocks/index.js';
-import { getFirstTextContent, getMetaStructuredContent } from './tool-result-helpers.js';
+import { getFirstTextContent, getMetaStructuredContent, getStructuredContent } from './tool-result-helpers.js';
 
 function createLogStub() {
   return vi.fn();
 }
 
 describe('braveImageSearchTool', () => {
-  it('calls brave image search with strict safe search and formats text output for non-UI', async () => {
+  it('calls brave image search with strict safe search and returns structured results', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
     const tool = new BraveImageSearchTool(
@@ -61,13 +61,18 @@ describe('braveImageSearchTool', () => {
       count: 5,
       safesearch: SafeSearchLevel.Strict,
     });
-    const text = getFirstTextContent(result);
-    expect(text).toContain('1: Title: Cat One');
-    expect(text).toContain('URL: https://example.com/cat-1');
-    expect(text).toContain('Image URL: https://imgs.search.brave.com/cat-1.jpg');
-    expect(text).toContain('Confidence: high');
-    expect(text).toContain('Width: 640');
-    expect(text).toContain('Height: 480');
+    expect(getStructuredContent(result)).toMatchObject({
+      query: 'cats',
+      count: 1,
+      items: [{
+        title: 'Cat One',
+        pageUrl: 'https://example.com/cat-1',
+        imageUrl: 'https://imgs.search.brave.com/cat-1.jpg',
+        confidence: 'high',
+        width: 640,
+        height: 480,
+      }],
+    });
     expect(log).toHaveBeenCalledWith(
       'Searching for images of "cats" with count 5',
       'debug',

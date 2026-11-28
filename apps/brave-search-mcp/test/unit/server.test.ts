@@ -13,6 +13,7 @@ import { createDefaultFeatureConfig, resolveRuntimeConfig } from '../../src/conf
 import { BraveMcpServer } from '../../src/server.js';
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
 import { createMockBraveSearch } from '../mocks/index.js';
+import { getFirstTextContent, getStructuredContent } from './tool-result-helpers.js';
 
 const ALL_UI_RESOURCE_URIS = [
   'ui://brave-image-search/mcp-app.html',
@@ -263,6 +264,278 @@ describe('braveMcpServer', () => {
       }
     });
 
+    it('accepts null web query metadata and falls back when all local IDs are unusable', async () => {
+      mockBraveSearch.webSearch.mockResolvedValue({
+        query: null,
+        locations: { results: [{ id: null }, { id: '' }, { id: ' ' }] },
+        web: {
+          results: [{
+            title: 'Incomplete result',
+            url: 'https://example.com/web',
+            age: null,
+            meta_url: { favicon: null },
+            thumbnail: { src: 'https://example.com/thumbnail', height: null, width: 320 },
+          }],
+        },
+      });
+      const { client, close } = await createConnectedClient(server);
+
+      try {
+        await client.listTools();
+        const expectedItem = {
+          title: 'Incomplete result',
+          url: 'https://example.com/web',
+          description: '',
+          domain: '',
+          thumbnail: { src: 'https://example.com/thumbnail', width: 320 },
+        };
+        const web = await client.callTool({ name: TOOL_NAMES.web, arguments: { query: 'incomplete' } });
+        const webPayload = getStructuredContent(web);
+        expect(webPayload).toMatchObject({ returnedCount: 1 });
+        expect(webPayload).toHaveProperty('items', [expectedItem]);
+        expect(webPayload).not.toHaveProperty('moreResultsAvailable');
+
+        const local = await client.callTool({ name: TOOL_NAMES.local, arguments: { query: 'incomplete' } });
+        const localPayload = getStructuredContent(local);
+        expect(localPayload).toMatchObject({ fallbackToWeb: true, returnedCount: 1 });
+        expect(localPayload).toHaveProperty('webFallbackItems', [expectedItem]);
+        expect(localPayload).not.toHaveProperty('moreResultsAvailable');
+        expect(mockBraveSearch.localPoiSearch).not.toHaveBeenCalled();
+        expect(mockBraveSearch.localDescriptionsSearch).not.toHaveBeenCalled();
+
+        mockBraveSearch.webSearch.mockResolvedValueOnce({ query: { more_results_available: null } });
+        const empty = await client.callTool({ name: TOOL_NAMES.web, arguments: { query: 'empty' } });
+        const emptyPayload = getStructuredContent(empty);
+        expect(emptyPayload).toMatchObject({ items: [], returnedCount: 0 });
+        expect(emptyPayload).not.toHaveProperty('moreResultsAvailable');
+      }
+      finally {
+        await close();
+      }
+    });
+
+    it('normalizes incomplete news, video, and image hits over HTTP', async () => {
+      mockBraveSearch.newsSearch.mockResolvedValue({
+        query: {},
+        results: [{
+          title: 'Article',
+          url: 'https://example.com/news',
+          description: null,
+          page_age: null,
+          meta_url: { favicon: null },
+          thumbnail: { src: null },
+        }],
+      });
+      mockBraveSearch.videoSearch.mockResolvedValue({
+        query: {},
+        results: [{
+          title: 'Video',
+          url: 'https://example.com/video',
+          video: { tags: null, requires_subscription: null },
+          thumbnail: { src: 'https://example.com/still', width: null, height: 90 },
+          meta_url: { favicon: null },
+        }],
+      });
+      mockBraveSearch.imageSearch.mockResolvedValue({
+        results: [
+          {
+            url: 'https://example.com/image-source',
+            source: null,
+            confidence: null,
+            thumbnail: { src: 'https://example.com/image', width: null, height: 90 },
+          },
+          { url: null, thumbnail: { src: 'https://example.com/no-page' } },
+        ],
+      });
+      const { client, close } = await createConnectedClient(server);
+
+      try {
+        await client.listTools();
+        const news = await client.callTool({ name: TOOL_NAMES.news, arguments: { query: 'article' } });
+        expect(getStructuredContent(news)).toHaveProperty('items', [{
+          title: 'Article',
+          url: 'https://example.com/news',
+          description: '',
+          age: '',
+          source: 'Unknown',
+          breaking: false,
+        }]);
+
+        const video = await client.callTool({ name: TOOL_NAMES.video, arguments: { query: 'video' } });
+        expect(getStructuredContent(video)).toHaveProperty('items', [{
+          title: 'Video',
+          url: 'https://example.com/video',
+          description: '',
+          duration: '',
+          views: '',
+          creator: '',
+          age: '',
+          thumbnail: { src: 'https://example.com/still', height: 90 },
+        }]);
+
+        const image = await client.callTool({ name: TOOL_NAMES.image, arguments: { query: 'image' } });
+        expect(getStructuredContent(image)).toEqual({
+          query: 'image',
+          count: 1,
+          items: [{
+            title: '',
+            pageUrl: 'https://example.com/image-source',
+            imageUrl: 'https://example.com/image',
+            source: '',
+            height: 90,
+          }],
+        });
+      }
+      finally {
+        await close();
+      }
+    });
+
+    it.each(['compact', 'full'])('keeps %s LLM context with missing upstream fields', async (responseMode) => {
+      mockBraveSearch.llmContextSearch.mockResolvedValue({
+        grounding: {
+          generic: [
+            { title: 'Source without snippets', url: 'https://example.com/empty' },
+            { url: 'https://example.com/context', snippets: ['A snippet with its URL.'] },
+            { title: 'Source without URL', snippets: ['A snippet with its title.'] },
+          ],
+        },
+      });
+      const { client, close } = await createConnectedClient(server);
+
+      try {
+        await client.listTools();
+        const result = await client.callTool({
+          name: TOOL_NAMES.llmContext,
+          arguments: { query: 'context', responseMode },
+        });
+        expect(getStructuredContent(result)).toEqual({
+          items: [
+            ...(responseMode === 'full'
+              ? [{ title: 'Source without snippets', url: 'https://example.com/empty', snippets: [] }]
+              : []),
+            { title: '', url: 'https://example.com/context', snippets: ['A snippet with its URL.'] },
+            { title: 'Source without URL', url: '', snippets: ['A snippet with its title.'] },
+          ],
+        });
+      }
+      finally {
+        await close();
+      }
+    });
+
+    it('keeps valid local places alongside incomplete POIs and preserves pagination and weekdays', async () => {
+      mockBraveSearch.webSearch
+        .mockResolvedValueOnce({
+          query: null,
+          locations: { results: [{ id: null }, { id: 'cafe' }, { id: '' }, { id: 'bakery' }] },
+        })
+        .mockResolvedValueOnce({
+          query: { more_results_available: true },
+          locations: { results: [{ id: 'missing' }] },
+        })
+        .mockResolvedValueOnce({
+          query: { more_results_available: false },
+          locations: { results: [{ id: 'diner' }] },
+        });
+      mockBraveSearch.localPoiSearch
+        .mockResolvedValueOnce({
+          results: [
+            { id: 'cafe', title: 'Test Cafe', coordinates: [47.61, -122.33] },
+            {
+              id: 'bakery',
+              title: 'Test Bakery',
+              coordinates: [],
+              contact: { telephone: null, email: null },
+              rating: { ratingValue: 4.5, reviewCount: null },
+              price_range: null,
+              serves_cuisine: null,
+              opening_hours: {
+                days: [[{ full_name: 'Saturday', abbr_name: 'Sat', opens: '10:00', closes: '17:00' }]],
+              },
+            },
+          ],
+        })
+        .mockResolvedValueOnce({ results: [null] })
+        .mockResolvedValueOnce({
+          results: [{
+            id: 'diner',
+            title: 'Test Diner',
+            coordinates: null,
+            opening_hours: {
+              current_day: [{ full_name: 'Tuesday', abbr_name: 'Tue', opens: '08:00', closes: '12:00' }],
+            },
+          }],
+        });
+      mockBraveSearch.localDescriptionsSearch.mockResolvedValue({ results: null });
+      const { client, close } = await createConnectedClient(server);
+
+      try {
+        await client.listTools();
+        const first = await client.callTool({ name: TOOL_NAMES.local, arguments: { query: 'cafe' } });
+        const firstPayload = getStructuredContent(first);
+        expect(firstPayload).toMatchObject({
+          offset: 0,
+          items: [
+            { name: 'Test Cafe', coordinates: [47.61, -122.33] },
+            { name: 'Test Bakery', rating: 4.5, weeklyHours: 'Saturday: 10:00-17:00' },
+          ],
+        });
+        expect(firstPayload).not.toHaveProperty('moreResultsAvailable');
+        expect(firstPayload).toHaveProperty('items.1', {
+          id: 'bakery',
+          name: 'Test Bakery',
+          address: '',
+          rating: 4.5,
+          weeklyHours: 'Saturday: 10:00-17:00',
+        });
+        expect(mockBraveSearch.localPoiSearch).toHaveBeenNthCalledWith(1, ['cafe', 'bakery']);
+        expect(mockBraveSearch.localDescriptionsSearch).toHaveBeenNthCalledWith(1, ['cafe', 'bakery']);
+        const next = await client.callTool({ name: TOOL_NAMES.local, arguments: { query: 'cafe', offset: 1 } });
+        expect(getStructuredContent(next)).toMatchObject({
+          offset: 1,
+          moreResultsAvailable: true,
+          returnedCount: 0,
+          items: [],
+        });
+        const last = await client.callTool({ name: TOOL_NAMES.local, arguments: { query: 'cafe', offset: 2 } });
+        expect(getStructuredContent(last)).toMatchObject({
+          offset: 2,
+          moreResultsAvailable: false,
+          items: [{ name: 'Test Diner', todayHours: 'Tuesday: 08:00 - 12:00' }],
+        });
+      }
+      finally {
+        await close();
+      }
+    });
+
+    it('puts a failed local web fallback in widget error metadata', async () => {
+      mockBraveSearch.webSearch
+        .mockResolvedValueOnce({ query: {}, locations: { results: [] } })
+        .mockRejectedValueOnce(new Error('Brave Search returned 503'));
+      const uiServer = () => new BraveMcpServer(
+        'fake-api-key',
+        true,
+        mockBraveSearch as unknown as BraveSearch,
+      );
+      const { client, close } = await createConnectedClient(uiServer);
+
+      try {
+        const result = await client.callTool({ name: TOOL_NAMES.local, arguments: { query: 'coffee' } });
+        expect(result.isError).toBe(true);
+        expect(result._meta?.structuredContent).toMatchObject({
+          query: 'coffee',
+          items: [],
+          fallbackToWeb: true,
+          error: expect.stringContaining('Brave Search returned 503'),
+        });
+      }
+      finally {
+        await close();
+      }
+    });
+
     it('denies tool calls without justification when BRAVE_MCP_REQUIRE_JUSTIFICATION=true', async () => {
       process.env.BRAVE_MCP_REQUIRE_JUSTIFICATION = 'true';
       process.env.BRAVE_MCP_AUDIT_LOG = 'true';
@@ -348,6 +621,7 @@ describe('braveMcpServer', () => {
         expect(resourceUris).toHaveLength(ALL_UI_RESOURCE_URIS.length);
         expect(resourceUris).toEqual(expect.arrayContaining(ALL_UI_RESOURCE_URIS));
         expect(tools).toHaveLength(6);
+        expect(tools.find(tool => tool.name === TOOL_NAMES.llmContext)?.outputSchema).toBeDefined();
 
         const uiTools = tools.filter((tool) => {
           const meta = tool._meta as Record<string, unknown> | undefined;
@@ -361,6 +635,7 @@ describe('braveMcpServer', () => {
 
         const resourceUriSet = new Set(resourceUris);
         for (const tool of uiTools) {
+          expect(tool.outputSchema).toBeUndefined();
           const meta = tool._meta as Record<string, unknown> | undefined;
           const ui = meta?.ui as { resourceUri?: string } | undefined;
           const mcpAppUri = ui?.resourceUri;
@@ -391,6 +666,15 @@ describe('braveMcpServer', () => {
           else
             expect(meta?.['openai/widgetAccessible']).toBeUndefined();
         }
+
+        const result = await client.callTool({ name: TOOL_NAMES.web, arguments: { query: 'widget search' } });
+        expect(result.isError).toBeFalsy();
+        expect(result.structuredContent).toBeUndefined();
+        expect(result._meta?.structuredContent).toMatchObject({
+          items: expect.arrayContaining([expect.objectContaining({ title: 'Test Result 1' })]),
+        });
+        expect(getFirstTextContent(result)).toContain('Found 2 web results');
+        expect(getFirstTextContent(result)).not.toContain('Test Result 1');
       }
       finally {
         await close();

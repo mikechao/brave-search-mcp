@@ -8,13 +8,14 @@ import { TOOL_NAMES } from '../tool-catalog.js';
 import { OPENAI_CDN_RESOURCE_DOMAIN } from '../ui-config.js';
 import {
   buildPagedStructuredContent,
-  buildStructuredToolResult,
+  buildSearchToolResult,
   buildToolErrorResult,
   createPagedSearchOutputSchema,
   executeTool,
   freshnessInputSchema,
   getErrorMessage,
   justificationInputSchema,
+  normalizeSearchThumbnail,
 } from './tool-helpers.js';
 
 const videoSearchInputSchema = z.object({
@@ -37,7 +38,7 @@ const videoItemSchema = z.object({
     width: z.number().optional(),
   }).optional(),
   duration: z.string().optional().default(''),
-  views: z.union([z.string(), z.number()]).optional().default('').transform(v => v ? String(v) : ''),
+  views: z.string().optional().default(''),
   creator: z.string().optional().default(''),
   age: z.string().optional().default(''),
   tags: z.array(z.string()).optional(),
@@ -83,6 +84,7 @@ export class BraveVideoSearchTool {
     + 'Maximum 20 results per request.';
 
   public readonly inputSchema = videoSearchInputSchema;
+  public readonly outputSchema = videoSearchOutputSchema;
 
   public readonly uiSpec: UiToolSpecConfig = {
     mcpAppResourceUri: 'ui://brave-video-search/mcp-app.html',
@@ -154,18 +156,15 @@ export class BraveVideoSearchTool {
 
     if (!videoSearchResults.results || videoSearchResults.results.length === 0) {
       this.logMessage(`No video results found for "${query}"`);
-      const text = `No video results found for "${query}"`;
-      return buildStructuredToolResult(
-        text,
-        this.isUI
-          ? buildPagedStructuredContent({
-              query,
-              count: requestedCount,
-              offset,
-              items: [],
-              moreResultsAvailable,
-            })
-          : undefined,
+      return buildSearchToolResult(
+        buildPagedStructuredContent({
+          query,
+          count: requestedCount,
+          offset,
+          items: [],
+          moreResultsAvailable,
+        }),
+        this.isUI ? `No video results found for "${query}"` : undefined,
       );
     }
 
@@ -194,29 +193,21 @@ export class BraveVideoSearchTool {
       videoItems.push({
         title: video.title,
         url: video.url,
-        description: video.description,
-        thumbnail: video.thumbnail
-          ? {
-              src: video.thumbnail.src,
-              height: video.thumbnail.height,
-              width: video.thumbnail.width,
-            }
-          : undefined,
-        duration: video.video.duration ?? '',
-        views: String(video.video.views ?? ''),
-        creator: video.video.creator ?? '',
+        description: video.description ?? '',
+        thumbnail: normalizeSearchThumbnail(video.thumbnail),
+        duration: video.video?.duration ?? '',
+        views: String(video.video?.views ?? ''),
+        creator: video.video?.creator ?? '',
         age: video.age ?? '',
-        tags: video.video.tags,
-        requiresSubscription: video.video.requires_subscription,
-        favicon: video.meta_url?.favicon,
+        tags: video.video?.tags ?? undefined,
+        requiresSubscription: video.video?.requires_subscription ?? undefined,
+        favicon: video.meta_url?.favicon ?? undefined,
         embedId: youtubeId ?? vimeoId ?? undefined,
         embedType: youtubeId ? 'youtube' : vimeoId ? 'vimeo' : undefined,
       });
     }
 
-    // In UI mode, return minimal text - widget controls model context
-    // In non-UI mode, return full video details for the model
-    const contentText = this.isUI
+    const widgetText = this.isUI
       ? `Found ${videoItems.length} videos for "${query}". `
       + 'IMPORTANT: You CANNOT see the video titles, creators, or descriptions. '
       + 'The user sees a widget with the videos, but you have NO information about them. '
@@ -224,34 +215,17 @@ export class BraveVideoSearchTool {
       + 'Simply tell the user the videos are displayed in the widget and wait for them to share details. '
       + 'Tell the user to click the + icon on any video to add it to the conversation, '
       + 'then you will be able to see and discuss that video.'
-      : videoItems
-          .map((item, index) => {
-            const subscriptionText = item.requiresSubscription ? 'Requires subscription' : null;
-            const tagsText = item.tags?.length ? `Tags: ${item.tags.join(', ')}` : null;
-            const extraLines = [subscriptionText, tagsText]
-              .filter((value): value is string => Boolean(value))
-              .join('\n');
-            return `${index + 1}: Title: ${item.title}\n`
-              + `URL: ${item.url}\n`
-              + `Description: ${item.description}\n`
-              + `Age: ${item.age}\n`
-              + `Duration: ${item.duration}\n`
-              + `Views: ${item.views}\n`
-              + `Creator: ${item.creator}${extraLines ? `\n${extraLines}` : ''}`;
-          })
-          .join('\n\n');
+      : undefined;
 
-    return buildStructuredToolResult(
-      contentText,
-      this.isUI
-        ? buildPagedStructuredContent({
-            query,
-            count: requestedCount,
-            offset,
-            moreResultsAvailable,
-            items: videoItems,
-          })
-        : undefined,
+    return buildSearchToolResult(
+      buildPagedStructuredContent({
+        query,
+        count: requestedCount,
+        offset,
+        moreResultsAvailable,
+        items: videoItems,
+      }),
+      widgetText,
     );
   }
 }

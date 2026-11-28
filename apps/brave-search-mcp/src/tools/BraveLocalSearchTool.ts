@@ -1,5 +1,5 @@
 import type { CallToolResult } from '@modelcontextprotocol/server';
-import type { BraveSearch, LocalDescriptionsSearchApiResponse, LocalPoiSearchApiResponse, OpeningHours } from 'brave-search';
+import type { BraveSearch, LocalDescriptionsSearchApiResponse } from 'brave-search';
 import type { UiToolSpecConfig } from '../ui-config.js';
 import type { LocalWebFallbackExecutor, ToolInterceptor, ToolLogger } from './tool-helpers.js';
 import { SafeSearchLevel } from 'brave-search';
@@ -8,7 +8,7 @@ import { TOOL_NAMES } from '../tool-catalog.js';
 import { OPENAI_CDN_RESOURCE_DOMAIN } from '../ui-config.js';
 import {
   buildPagedStructuredContent,
-  buildStructuredToolResult,
+  buildSearchToolResult,
   buildToolErrorResult,
   createPagedSearchOutputSchema,
   executeTool,
@@ -17,39 +17,6 @@ import {
   webResultSchema,
   webSearchOutputSchema,
 } from './tool-helpers.js';
-
-function formatOpeningHours(data: OpeningHours): string {
-  const today = data.current_day.map((day) => {
-    return `${day.full_name} ${day.opens} - ${day.closes}`;
-  });
-  const weekly = data.days.map((daySlot) => {
-    return daySlot.map((day) => {
-      return `${day.full_name} ${day.opens} - ${day.closes}`;
-    });
-  });
-  return `Today: ${today.join(', ')}\nWeekly:\n${weekly.map(daySlots => daySlots.join(', ')).join('\n')}`;
-}
-
-export function formatPoiResults(poiData: LocalPoiSearchApiResponse, poiDesc: LocalDescriptionsSearchApiResponse) {
-  return (poiData.results || []).map((poi) => {
-    const description = poiDesc.results.find(locationDescription => locationDescription.id === poi.id);
-    const coords = poi.coordinates;
-    const coordsText = coords ? `Coordinates: ${coords[0]}, ${coords[1]}\n` : '';
-    const address = poi.postal_address?.displayAddress ?? 'No address found';
-    const ratingValue = poi.rating?.ratingValue ?? 0;
-    const reviewCount = poi.rating?.reviewCount ?? 0;
-    return `Name: ${poi.title}\n`
-      + `${poi.serves_cuisine ? `Cuisine: ${poi.serves_cuisine.join(', ')}\n` : ''}`
-      + `Address: ${address}\n${
-        coordsText
-      }Phone: ${poi.contact?.telephone || 'No phone number found'}\n`
-      + `Email: ${poi.contact?.email || 'No email found'}\n`
-      + `Price Range: ${poi.price_range || 'No price range found'}\n`
-      + `Ratings: ${ratingValue} (${reviewCount}) reviews\n`
-      + `Hours:\n ${(poi.opening_hours) ? formatOpeningHours(poi.opening_hours) : 'No opening hours found'}\n`
-      + `Description: ${(description) ? description.description : 'No description found'}\n`;
-  });
-}
 
 const localSearchInputSchema = z.object({
   query: z.string().describe('Local search query (e.g. \'pizza near Central Park\')'),
@@ -95,6 +62,7 @@ export class BraveLocalSearchTool {
     + 'Automatically falls back to web search on the first page if no local results are found.';
 
   public readonly inputSchema = localSearchInputSchema;
+  public readonly outputSchema = localSearchOutputSchema;
 
   public readonly uiSpec: UiToolSpecConfig = {
     mcpAppResourceUri: 'ui://brave-local-search/mcp-app.html',
@@ -175,64 +143,67 @@ export class BraveLocalSearchTool {
       safesearch: SafeSearchLevel.Strict,
       result_filter: 'locations',
     });
-    const moreResultsAvailable = results.query.more_results_available;
-    const locationResults = results.locations?.results ?? [];
+    const moreResultsAvailable = results.query?.more_results_available;
+    const ids = (results.locations?.results ?? [])
+      .map(result => result.id)
+      .filter(id => typeof id === 'string' && id.trim().length > 0);
 
     // Only the initial page falls back to web search when no local ids are available.
-    if (locationResults.length === 0 && requestedOffset === 0) {
+    if (ids.length === 0 && requestedOffset === 0) {
       this.logMessage(`No location results found for "${query}" falling back to web search. Make sure your API Plan is at least "Pro"`);
       const webResult = await this.executeWebFallback({ query, count, offset: 0, justification });
 
-      // If UI mode, add fallback flag
-      if (this.isUI) {
-        const parsedWebResult = webSearchOutputSchema.safeParse(webResult._meta?.structuredContent);
-        if (!parsedWebResult.success && webResult._meta?.structuredContent !== undefined) {
+      if (webResult.isError && !this.isUI)
+        return webResult;
+
+      const webPayload = this.isUI ? webResult._meta?.structuredContent : webResult.structuredContent;
+      const parsedWebResult = webSearchOutputSchema.safeParse(webPayload);
+      if (!parsedWebResult.success) {
+        if (!this.isUI)
+          throw parsedWebResult.error;
+        if (webPayload !== undefined) {
           this.logMessage(
             `Invalid web fallback structured content for "${query}": ${parsedWebResult.error.message}`,
             'warning',
           );
         }
-        const webFallbackItems = parsedWebResult.success ? parsedWebResult.data.items : [];
-        return {
-          ...webResult,
-          _meta: {
-            structuredContent: buildPagedStructuredContent({
-              query,
-              count: requestedCount,
-              offset: 0,
-              items: [],
-              returnedCount: webFallbackItems.length,
-              moreResultsAvailable: parsedWebResult.success
-                ? (parsedWebResult.data.moreResultsAvailable ?? false)
-                : false,
-              extra: {
-                webFallbackItems,
-                fallbackToWeb: true,
-              },
-            }),
-          },
-        };
       }
-      return webResult;
+
+      const webFallbackItems = parsedWebResult.data?.items ?? [];
+      const fallbackError = webResult.isError
+        ? webResult.content.find(block => block.type === 'text')?.text || 'Web fallback failed.'
+        : undefined;
+      const localPayload = buildPagedStructuredContent({
+        query,
+        count: requestedCount,
+        offset: 0,
+        items: [],
+        returnedCount: webFallbackItems.length,
+        moreResultsAvailable: parsedWebResult.data?.moreResultsAvailable ?? (this.isUI ? false : undefined),
+        extra: {
+          webFallbackItems,
+          fallbackToWeb: true,
+          ...(fallbackError ? { error: fallbackError } : {}),
+        },
+      });
+      if (this.isUI)
+        return { ...webResult, _meta: { ...webResult._meta, structuredContent: localPayload } };
+      return buildSearchToolResult(localPayload);
     }
 
-    if (locationResults.length === 0) {
-      const text = `No local results found for "${query}"`;
-      return buildStructuredToolResult(
-        text,
-        this.isUI
-          ? buildPagedStructuredContent({
-              query,
-              count: requestedCount,
-              offset: requestedOffset,
-              items: [],
-              moreResultsAvailable,
-            })
-          : undefined,
+    if (ids.length === 0) {
+      return buildSearchToolResult(
+        buildPagedStructuredContent({
+          query,
+          count: requestedCount,
+          offset: requestedOffset,
+          items: [],
+          moreResultsAvailable,
+        }),
+        this.isUI ? `No local results found for "${query}"` : undefined,
       );
     }
 
-    const ids = locationResults.map(result => result.id);
     this.logMessage(`Using ${ids.length} location IDs for "${query}" (offset: ${requestedOffset})`, 'debug');
 
     const localPoiSearchApiResponse = await this.braveSearch.localPoiSearch(ids);
@@ -246,19 +217,15 @@ export class BraveLocalSearchTool {
     }).filter(Boolean);
     localPoiSearchApiResponse.results = poiResults as typeof localPoiSearchApiResponse.results;
 
-    let localDescriptionsSearchApiResponse: LocalDescriptionsSearchApiResponse;
+    let descriptions: LocalDescriptionsSearchApiResponse['results'] = [];
     try {
-      localDescriptionsSearchApiResponse = await this.braveSearch.localDescriptionsSearch(ids);
+      const response = await this.braveSearch.localDescriptionsSearch(ids);
+      descriptions = response.results ?? [];
     }
     catch (error) {
       this.logMessage(`${error}`, 'error');
-      localDescriptionsSearchApiResponse = {
-        type: 'local_descriptions',
-        results: [],
-      };
     }
 
-    // Build structured items for UI
     const localItems: Array<{
       id?: string;
       name: string;
@@ -276,84 +243,70 @@ export class BraveLocalSearchTool {
     }> = [];
 
     for (const poi of localPoiSearchApiResponse.results || []) {
-      const desc = localDescriptionsSearchApiResponse.results.find(d => d.id === (poi as any).id);
+      const desc = descriptions.find(d => d.id === poi.id);
+      const coordinates = localBusinessSchema.shape.coordinates.safeParse(poi.coordinates ?? undefined).data;
       const todayHours = poi.opening_hours?.current_day
-        ?.map(d => `${d.opens} - ${d.closes}`)
+        ?.map((slot) => {
+          const times = `${slot.opens} - ${slot.closes}`;
+          const dayName = slot.full_name || slot.abbr_name;
+          return !this.isUI && dayName ? `${dayName}: ${times}` : times;
+        })
         .join(', ');
 
       // Format weekly hours
       const weeklyHours = poi.opening_hours?.days
-        ?.map((daySlot, idx) => {
-          const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+        ?.map((daySlot) => {
+          const firstSlot = daySlot[0];
+          if (!firstSlot)
+            return null;
+
+          const { full_name: fullName, abbr_name: abbreviation } = firstSlot;
+          const dayName = this.isUI ? abbreviation || fullName : fullName || abbreviation;
           const times = daySlot.map(d => `${d.opens}-${d.closes}`).join(', ');
-          return times ? `${dayNames[idx]}: ${times}` : null;
+          return dayName ? `${dayName}: ${times}` : times;
         })
         .filter(Boolean)
         .join('\n');
 
       localItems.push({
-        id: (poi as any).id,
+        id: poi.id ?? undefined,
         name: poi.title,
         address: poi.postal_address?.displayAddress || '',
-        coordinates: poi.coordinates,
-        phone: poi.contact?.telephone,
-        email: poi.contact?.email,
-        priceRange: poi.price_range,
-        rating: poi.rating?.ratingValue,
-        reviewCount: poi.rating?.reviewCount,
-        cuisine: poi.serves_cuisine,
+        coordinates,
+        phone: poi.contact?.telephone ?? undefined,
+        email: poi.contact?.email ?? undefined,
+        priceRange: poi.price_range ?? undefined,
+        rating: poi.rating?.ratingValue ?? undefined,
+        reviewCount: poi.rating?.reviewCount ?? undefined,
+        cuisine: poi.serves_cuisine ?? undefined,
         todayHours,
         weeklyHours,
-        description: desc?.description,
+        description: desc?.description ?? undefined,
       });
     }
 
-    // Generate text output
-    const texts = formatPoiResults(localPoiSearchApiResponse, localDescriptionsSearchApiResponse);
-    if (texts.length === 0) {
-      const text = `No local results found for "${query}"`;
-      return buildStructuredToolResult(
-        text,
-        this.isUI
-          ? buildPagedStructuredContent({
-              query,
-              count: requestedCount,
-              offset: offset ?? 0,
-              items: [],
-              moreResultsAvailable: false,
-            })
-          : undefined,
-      );
+    let widgetText: string | undefined;
+    if (this.isUI) {
+      widgetText = localItems.length === 0
+        ? `No local results found for "${query}"`
+        : `Found ${localItems.length} local places for "${query}". `
+          + 'IMPORTANT: You CANNOT see the business names, addresses, or details. '
+          + 'The user sees a widget with places displayed on a map, but you have NO information about them. '
+          + 'Do NOT claim to see or describe any of the businesses. '
+          + 'Simply tell the user the places are displayed in the widget and wait for them to share details. '
+          + 'Tell the user to click the + icon on any place to add it to the conversation, '
+          + 'then you will be able to see and discuss that place.';
     }
 
-    // Generate combined text for non-UI mode
-    const combinedText = texts
-      .map((text, index) => `${index + 1}: ${text}`)
-      .join('\n\n');
-
-    // In UI mode, return minimal text - widget controls model context
-    // In non-UI mode, return full place details for the model
-    const contentText = this.isUI
-      ? `Found ${localItems.length} local places for "${query}". `
-      + 'IMPORTANT: You CANNOT see the business names, addresses, or details. '
-      + 'The user sees a widget with places displayed on a map, but you have NO information about them. '
-      + 'Do NOT claim to see or describe any of the businesses. '
-      + 'Simply tell the user the places are displayed in the widget and wait for them to share details. '
-      + 'Tell the user to click the + icon on any place to add it to the conversation, '
-      + 'then you will be able to see and discuss that place.'
-      : combinedText;
-
-    return buildStructuredToolResult(
-      contentText,
-      this.isUI
-        ? buildPagedStructuredContent({
-            query,
-            count: requestedCount,
-            offset: requestedOffset,
-            moreResultsAvailable,
-            items: localItems,
-          })
-        : undefined,
+    return buildSearchToolResult(
+      buildPagedStructuredContent({
+        query,
+        count: requestedCount,
+        offset: requestedOffset,
+        moreResultsAvailable,
+        items: localItems,
+      }),
+      widgetText,
     );
   }
 }

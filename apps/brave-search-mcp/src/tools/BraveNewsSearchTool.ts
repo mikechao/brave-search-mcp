@@ -7,13 +7,14 @@ import { TOOL_NAMES } from '../tool-catalog.js';
 import { OPENAI_CDN_RESOURCE_DOMAIN } from '../ui-config.js';
 import {
   buildPagedStructuredContent,
-  buildStructuredToolResult,
+  buildSearchToolResult,
   buildToolErrorResult,
   createPagedSearchOutputSchema,
   executeTool,
   freshnessInputSchema,
   getErrorMessage,
   justificationInputSchema,
+  normalizeSearchThumbnail,
 } from './tool-helpers.js';
 
 const newsSearchInputSchema = z.object({
@@ -53,6 +54,7 @@ export class BraveNewsSearchTool {
     + 'Maximum 20 results per request.';
 
   public readonly inputSchema = newsSearchInputSchema;
+  public readonly outputSchema = newsSearchOutputSchema;
 
   public readonly uiSpec: UiToolSpecConfig = {
     mcpAppResourceUri: 'ui://brave-news-search/mcp-app.html',
@@ -128,18 +130,15 @@ export class BraveNewsSearchTool {
     const moreResultsAvailable = newsResult.query.more_results_available;
     if (!newsResult.results || newsResult.results.length === 0) {
       this.logMessage(`No news results found for "${query}"`);
-      const text = `No news results found for "${query}"`;
-      return buildStructuredToolResult(
-        text,
-        this.isUI
-          ? buildPagedStructuredContent({
-              query,
-              count: requestedCount,
-              offset,
-              items: [],
-              moreResultsAvailable,
-            })
-          : undefined,
+      return buildSearchToolResult(
+        buildPagedStructuredContent({
+          query,
+          count: requestedCount,
+          offset,
+          items: [],
+          moreResultsAvailable,
+        }),
+        this.isUI ? `No news results found for "${query}"` : undefined,
       );
     }
 
@@ -162,19 +161,13 @@ export class BraveNewsSearchTool {
       newsItems.push({
         title: result.title,
         url: result.url,
-        description: result.description,
+        description: result.description ?? '',
         source,
-        age: result.age,
-        pageAge: result.page_age, // ISO date string for sorting
+        age: result.age ?? '',
+        pageAge: result.page_age ?? undefined, // ISO date string for sorting
         breaking: result.breaking ?? false,
-        thumbnail: result.thumbnail
-          ? {
-              src: result.thumbnail.src,
-              height: result.thumbnail.height,
-              width: result.thumbnail.width,
-            }
-          : undefined,
-        favicon: result.meta_url?.favicon,
+        thumbnail: normalizeSearchThumbnail(result.thumbnail),
+        favicon: result.meta_url?.favicon ?? undefined,
       });
     }
 
@@ -193,9 +186,7 @@ export class BraveNewsSearchTool {
       return timeB - timeA; // Most recent first
     });
 
-    // In UI mode, return minimal text - widget controls model context
-    // In non-UI mode, return full article details for the model
-    const contentText = this.isUI
+    const widgetText = this.isUI
       ? `Found ${newsItems.length} news articles for "${query}". `
       + 'IMPORTANT: You CANNOT see the article titles, sources, or content. '
       + 'The user sees a widget with the articles, but you have NO information about them. '
@@ -203,23 +194,17 @@ export class BraveNewsSearchTool {
       + 'Simply tell the user the articles are displayed in the widget and wait for them to share details.'
       + 'Tell the user to click the + icon on any article to add it to the conversation, '
       + 'then you will be able to see and discuss that article.'
-      : newsItems
-          .map((item, index) => (
-            `${index + 1}: Title: ${item.title}\nURL: ${item.url}\nAge: ${item.age}\nDescription: ${item.description}`
-          ))
-          .join('\n\n');
+      : undefined;
 
-    return buildStructuredToolResult(
-      contentText,
-      this.isUI
-        ? buildPagedStructuredContent({
-            query,
-            count: requestedCount,
-            offset,
-            moreResultsAvailable,
-            items: newsItems,
-          })
-        : undefined,
+    return buildSearchToolResult(
+      buildPagedStructuredContent({
+        query,
+        count: requestedCount,
+        offset,
+        moreResultsAvailable,
+        items: newsItems,
+      }),
+      widgetText,
     );
   }
 }

@@ -178,7 +178,7 @@ export default function LocalSearchApp({
       query={data?.query}
       countLabel={countLabel}
       error={error}
-      infoBanner={isWebFallback ? 'No local results found. Showing web search results instead.' : undefined}
+      infoBanner={isWebFallback && !error ? 'No local results found. Showing web search results instead.' : undefined}
       isInitialLoading={isInitialLoading}
       loadingQuery={loadingQuery}
       hasData={hasData}

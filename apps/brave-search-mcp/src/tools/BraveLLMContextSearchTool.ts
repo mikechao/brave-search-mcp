@@ -3,7 +3,7 @@ import type { BraveSearch, ContextThresholdMode } from 'brave-search';
 import type { ToolInterceptor, ToolLogger } from './tool-helpers.js';
 import { z } from 'zod';
 import { TOOL_NAMES } from '../tool-catalog.js';
-import { buildToolErrorResult, executeTool, justificationInputSchema } from './tool-helpers.js';
+import { buildSearchToolResult, buildToolErrorResult, executeTool, justificationInputSchema } from './tool-helpers.js';
 
 const COMPACT_DEFAULTS = {
   count: 8,
@@ -48,6 +48,17 @@ const llmContextSearchInputSchema = z.object({
 
 export type BraveLLMContextSearchInput = z.infer<typeof llmContextSearchInputSchema>;
 
+const contextSourceSchema = z.object({
+  title: z.string(),
+  url: z.string(),
+  age: z.string().optional(),
+  snippets: z.array(z.json()).describe('Extracted snippets. Full mode may include parsed JSON values.'),
+});
+
+const llmContextSearchOutputSchema = z.object({
+  items: z.array(contextSourceSchema),
+});
+
 export class BraveLLMContextSearchTool {
   public readonly name = TOOL_NAMES.llmContext;
   public readonly description = 'Best for questions that require reading and synthesizing web page content, '
@@ -57,6 +68,7 @@ export class BraveLLMContextSearchTool {
     + `Not needed for simple factual lookups — use ${TOOL_NAMES.web} for those.`;
 
   public readonly inputSchema = llmContextSearchInputSchema;
+  public readonly outputSchema = llmContextSearchOutputSchema;
 
   constructor(
     private logMessage: ToolLogger,
@@ -76,17 +88,13 @@ export class BraveLLMContextSearchTool {
   }
 
   private buildNoContextResult(query: string, url?: string): CallToolResult {
-    if (url) {
-      this.logMessage(`No LLM context snippets found for URL "${url}" with query "${query}"`, 'info');
-      return {
-        content: [{ type: 'text', text: `No context snippets found for URL "${url}" with query "${query}"` }],
-      };
-    }
-
-    this.logMessage(`No LLM context results found for "${query}"`, 'info');
-    return {
-      content: [{ type: 'text', text: `No context results found for "${query}"` }],
-    };
+    this.logMessage(
+      url
+        ? `No LLM context snippets found for URL "${url}" with query "${query}"`
+        : `No LLM context results found for "${query}"`,
+      'info',
+    );
+    return buildSearchToolResult({ items: [] });
   }
 
   public async executeCore(input: z.infer<typeof llmContextSearchInputSchema>): Promise<CallToolResult> {
@@ -141,33 +149,29 @@ export class BraveLLMContextSearchTool {
       return this.buildNoContextResult(query, url);
 
     if (!isCompact) {
-      const contentText = genericItems
-        .map((item) => {
-          const source = results.sources?.[item.url];
-          const age = source?.age?.[0];
-          const snippets = item.snippets.map((s) => {
-            const trimmed = s.trim();
-            try {
-              return JSON.parse(trimmed);
-            }
-            catch {
-              return trimmed;
-            }
-          });
-          return JSON.stringify({ title: item.title, url: item.url, ...(age && { age }), snippets });
-        })
-        .join('\n');
-
-      return {
-        content: [{ type: 'text', text: contentText }],
-      };
+      const items = genericItems.map((item) => {
+        const sourceUrl = item.url ?? '';
+        const age = results.sources?.[sourceUrl]?.age?.[0];
+        const snippets = (item.snippets ?? []).map((snippet) => {
+          const trimmed = snippet.trim();
+          try {
+            return JSON.parse(trimmed, (_key, value) =>
+              typeof value === 'number' && !Number.isFinite(value) ? null : value);
+          }
+          catch {
+            return trimmed;
+          }
+        });
+        return { title: item.title ?? '', url: sourceUrl, ...(age ? { age } : {}), snippets };
+      });
+      return buildSearchToolResult({ items });
     }
 
     const outputLimit = maxOutputChars ?? COMPACT_DEFAULTS.maxOutputChars;
     const snippetCharLimit = maxSnippetChars ?? COMPACT_DEFAULTS.maxSnippetChars;
     const queryTerms = this.extractQueryTerms(query);
-    const compactLines: string[] = [];
-    let outputChars = 0;
+    const items: z.infer<typeof contextSourceSchema>[] = [];
+    let outputChars = JSON.stringify({ items: [] }).length;
     let totalSnippetCount = 0;
     const globalSnippetLimit = effectiveMaximumNumberOfSnippets ?? COMPACT_DEFAULTS.maximumNumberOfSnippets;
     const perUrlSnippetLimit = effectiveMaximumNumberOfSnippetsPerUrl ?? COMPACT_DEFAULTS.maximumNumberOfSnippetsPerUrl;
@@ -176,53 +180,39 @@ export class BraveLLMContextSearchTool {
       if (totalSnippetCount >= globalSnippetLimit)
         break;
 
-      const source = results.sources?.[item.url];
+      const sourceUrl = item.url ?? '';
+      const source = results.sources?.[sourceUrl];
       const age = source?.age?.[0];
-      const cleanedSnippets = this.compactSnippets(item.snippets, queryTerms, snippetCharLimit, perUrlSnippetLimit);
+      const cleanedSnippets = this.compactSnippets(item.snippets ?? [], queryTerms, snippetCharLimit, perUrlSnippetLimit);
       if (cleanedSnippets.length === 0)
         continue;
 
-      const allowedSnippetCount = Math.max(globalSnippetLimit - totalSnippetCount, 0);
-      const lineSnippets: string[] = [];
+      const allowedSnippetCount = globalSnippetLimit - totalSnippetCount;
+      const snippets: string[] = [];
+      const contextSource = { title: item.title ?? '', url: sourceUrl, ...(age ? { age } : {}), snippets };
+      const delimiterLength = items.length > 0 ? 1 : 0;
+      let sourceLength = 0;
+
       for (const snippet of cleanedSnippets.slice(0, allowedSnippetCount)) {
-        const candidateLine = JSON.stringify({
-          title: item.title,
-          url: item.url,
-          ...(age ? { age } : {}),
-          snippets: [...lineSnippets, snippet],
-        });
-        const delimiterLength = compactLines.length > 0 ? 1 : 0;
-        if (outputChars + delimiterLength + candidateLine.length > outputLimit)
+        const candidateLength = JSON.stringify({ ...contextSource, snippets: [...snippets, snippet] }).length;
+        if (outputChars + delimiterLength + candidateLength > outputLimit)
           break;
-        lineSnippets.push(snippet);
+        snippets.push(snippet);
+        sourceLength = candidateLength;
       }
 
-      if (lineSnippets.length === 0)
+      if (snippets.length === 0)
         break;
 
-      const line = JSON.stringify({
-        title: item.title,
-        url: item.url,
-        ...(age ? { age } : {}),
-        snippets: lineSnippets,
-      });
-      const delimiterLength = compactLines.length > 0 ? 1 : 0;
-      if (outputChars + delimiterLength + line.length > outputLimit)
-        break;
-
-      compactLines.push(line);
-      outputChars += delimiterLength + line.length;
-      totalSnippetCount += lineSnippets.length;
+      items.push(contextSource);
+      outputChars += delimiterLength + sourceLength;
+      totalSnippetCount += snippets.length;
     }
 
-    if (compactLines.length === 0)
+    if (items.length === 0)
       return this.buildNoContextResult(query, url);
 
-    const contentText = compactLines.join('\n');
-
-    return {
-      content: [{ type: 'text', text: contentText }],
-    };
+    return buildSearchToolResult({ items });
   }
 
   private compactSnippets(
