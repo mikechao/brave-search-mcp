@@ -235,9 +235,6 @@ importers:
       brave-search:
         specifier: workspace:*
         version: link:../../packages/brave-search
-      hono:
-        specifier: 4.13.16
-        version: 4.13.16
       jose:
         specifier: ^6.1.3
         version: 6.1.3
