@@ -1,7 +1,6 @@
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
-import handler from '../../src/vercel.js';
 import vercelConfig from '../../vercel.json';
 import { jwtFixtureJwks } from '../helpers/jwt-fixtures.js';
 import {
@@ -12,22 +11,59 @@ import {
   OAUTH_FIXTURE_JWKS_URI,
 } from '../helpers/oauth-fixtures.js';
 
+beforeEach(() => {
+  vi.resetModules();
+  vi.stubEnv('BRAVE_MCP_CONFIG', undefined);
+  vi.stubEnv('BRAVE_API_KEY', 'fixture-brave-key');
+  vi.stubEnv('BRAVE_MCP_REQUIRE_AUTH', undefined);
+  vi.stubEnv('BRAVE_MCP_HTTP_API_KEY', undefined);
+  vi.stubEnv('BRAVE_MCP_JWKS_URI', undefined);
+  vi.stubEnv('BRAVE_MCP_AUTH_AUDIENCE', undefined);
+  vi.stubEnv('BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS', undefined);
+  vi.stubEnv('BRAVE_MCP_OAUTH_ISSUER', undefined);
+  vi.stubEnv('BRAVE_MCP_OAUTH_AUDIENCE', undefined);
+  vi.stubEnv('BRAVE_MCP_OAUTH_CLIENT_ID', undefined);
+  vi.stubEnv('BRAVE_MCP_OAUTH_CLIENT_SECRET', undefined);
+  vi.stubEnv('BRAVE_MCP_OAUTH_VERIFY_STRATEGY', undefined);
+  vi.stubEnv('BRAVE_MCP_OAUTH_RESOURCE_URL', undefined);
+  vi.stubEnv('BRAVE_MCP_OAUTH_REQUIRED_SCOPES', undefined);
+  vi.stubEnv('ALLOWED_HOSTS', 'mcp.example.com');
+  vi.stubEnv('ALLOWED_ORIGINS', 'browser.example.com');
+});
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
-it('fails closed on startup and serves discovery, authenticated tools, and widgets through rewritten URLs', async () => {
-  vi.stubEnv('BRAVE_MCP_CONFIG', undefined);
-  vi.stubEnv('BRAVE_API_KEY', 'fixture-brave-key');
-  vi.stubEnv('BRAVE_MCP_REQUIRE_AUTH', 'true');
-  vi.stubEnv('BRAVE_MCP_HTTP_API_KEY', undefined);
-  vi.stubEnv('BRAVE_MCP_JWKS_URI', undefined);
-  vi.stubEnv('BRAVE_MCP_OAUTH_ISSUER', undefined);
-  vi.stubEnv('BRAVE_MCP_OAUTH_AUDIENCE', undefined);
+it.each([
+  ['BRAVE_MCP_JWKS_URI', OAUTH_FIXTURE_JWKS_URI, 'BRAVE_MCP_AUTH_AUDIENCE'],
+  ['BRAVE_MCP_OAUTH_ISSUER', OAUTH_FIXTURE_ISSUER, 'BRAVE_MCP_OAUTH_AUDIENCE'],
+] as const)('requires an audience for %s even when a static key is configured', async (setting, value, audienceSetting) => {
+  vi.stubEnv(setting, value);
+  vi.stubEnv('BRAVE_MCP_HTTP_API_KEY', 'fixture-http-key');
+  const startupError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const upstream = vi.fn();
+  vi.stubGlobal('fetch', upstream);
+  const { default: handler } = await import('../../src/vercel.js');
+
+  const response = await handler.fetch(new Request('https://mcp.example.com/mcp', {
+    headers: { Host: 'mcp.example.com', Authorization: 'Bearer fixture-http-key' },
+  }));
+  expect(response.status).toBe(500);
+  await expect(response.json()).resolves.toEqual({ error: 'server_error' });
+  expect(startupError).toHaveBeenCalledWith(
+    'MCP startup error:',
+    expect.objectContaining({ message: expect.stringContaining(audienceSetting) }),
+  );
+  expect(upstream).not.toHaveBeenCalled();
+});
+
+it('requires auth even when disabled in config and serves canonical OAuth through rewritten URLs', async () => {
+  vi.stubEnv('BRAVE_MCP_REQUIRE_AUTH', 'false');
   vi.stubEnv('BRAVE_MCP_UI', 'true');
-  vi.stubEnv('ALLOWED_HOSTS', 'mcp.example.com');
+  const { default: handler } = await import('../../src/vercel.js');
   const startupError = vi.spyOn(console, 'error').mockImplementation(() => {});
   const mcpUrl = new URL('https://mcp.example.com/mcp');
   const browserHeaders = { Host: mcpUrl.host, Origin: 'https://browser.example.com' };

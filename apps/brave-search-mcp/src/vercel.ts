@@ -14,12 +14,20 @@ async function initializeHandler() {
     env: process.env,
     warn: message => console.warn(message),
   });
-  validateTransportAuthConfig(featureConfig.auth, true, message => console.warn(message));
+  const auth = { ...featureConfig.auth, requireAuth: true };
+  validateTransportAuthConfig(auth, true, message => console.warn(message));
+  if (auth.oauth) {
+    if (!auth.oauth.audience && !auth.oauth.resourceUrl)
+      throw new Error('Vercel OAuth requires auth.oauth.audience or auth.oauth.resourceUrl (BRAVE_MCP_OAUTH_AUDIENCE or BRAVE_MCP_OAUTH_RESOURCE_URL)');
+  }
+  else if (auth.jwt && !auth.jwt.audience) {
+    throw new Error('Vercel JWT auth requires auth.jwt.audience (BRAVE_MCP_AUTH_AUDIENCE)');
+  }
 
   const isUI = process.env.BRAVE_MCP_UI === 'true';
   return createHttpHandler(
     () => new BraveMcpServer(apiKey, isUI, undefined, featureConfig).serverInstance,
-    { ...featureConfig.server, auth: featureConfig.auth },
+    { ...featureConfig.server, auth },
   );
 }
 
