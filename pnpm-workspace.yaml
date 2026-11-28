@@ -24,6 +24,5 @@ overrides:
   picomatch@>=4.0.0 <4.0.4: 4.0.4
   qs@>=6.7.0 <=6.15.1: 6.15.2
   tinypool@<2.1.2: 2.1.2
-  undici: 7.24.0
   vite-prerender-plugin@<0.5.13: 0.5.13
   yaml: 2.9.0
