@@ -4,7 +4,7 @@ import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildOAuthProtectedResourceMetadata,
-  createOAuthTokenVerifier,
+  createOAuthAuthentication,
   getOAuthProtectedResourceMetadataUrl,
   OAUTH_PROTECTED_RESOURCE_METADATA_PATH,
 } from '../../src/auth/oauth-resource-server.js';
@@ -47,7 +47,7 @@ describe('oauth resource server auth helper', () => {
       throw new Error(`Unexpected fetch ${url}`);
     });
 
-    const verifier = await createOAuthTokenVerifier({
+    const { verifier } = await createOAuthAuthentication({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
       verifyStrategy: 'jwks',
@@ -86,7 +86,7 @@ describe('oauth resource server auth helper', () => {
       throw new Error(`Unexpected fetch ${url}`);
     });
 
-    const verifier = await createOAuthTokenVerifier({
+    const { verifier } = await createOAuthAuthentication({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
       verifyStrategy: 'jwks',
@@ -118,7 +118,7 @@ describe('oauth resource server auth helper', () => {
       throw new Error(`Unexpected fetch ${url}`);
     });
 
-    const verifier = await createOAuthTokenVerifier({
+    const { verifier } = await createOAuthAuthentication({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
       verifyStrategy: 'jwks',
@@ -149,7 +149,7 @@ describe('oauth resource server auth helper', () => {
       throw new Error(`Unexpected fetch ${url}`);
     });
 
-    const verifier = await createOAuthTokenVerifier({
+    const { verifier } = await createOAuthAuthentication({
       issuer: pathIssuer,
       audience: OAUTH_FIXTURE_AUDIENCE,
       verifyStrategy: 'jwks',
@@ -171,7 +171,7 @@ describe('oauth resource server auth helper', () => {
       throw new Error(`Unexpected fetch ${url}`);
     });
 
-    const verifier = await createOAuthTokenVerifier({
+    const { verifier } = await createOAuthAuthentication({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
       verifyStrategy: 'jwks',
@@ -202,7 +202,7 @@ describe('oauth resource server auth helper', () => {
       throw new Error(`Unexpected fetch ${url}`);
     });
 
-    const verifier = await createOAuthTokenVerifier({
+    const { verifier } = await createOAuthAuthentication({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
       clientId: 'client-123',
@@ -228,7 +228,7 @@ describe('oauth resource server auth helper', () => {
       throw new Error(`Unexpected fetch ${url}`);
     });
 
-    await expect(createOAuthTokenVerifier({
+    await expect(createOAuthAuthentication({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
       clientId: 'client-123',
@@ -257,7 +257,7 @@ describe('oauth resource server auth helper', () => {
       throw new Error(`Unexpected fetch ${url}`);
     });
 
-    const verifier = await createOAuthTokenVerifier({
+    const { verifier } = await createOAuthAuthentication({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
       clientId: 'client-123',

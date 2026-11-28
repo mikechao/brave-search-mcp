@@ -136,6 +136,62 @@ describe('config-loader', () => {
     expect(runtimeConfig.featureConfig.policy).toEqual({ redact: true, file: undefined });
   });
 
+  it('reads OAuth resource discovery and scopes from env and allows TOML to override both', () => {
+    const env = {
+      BRAVE_MCP_OAUTH_ISSUER: 'https://env-idp.example.com',
+      BRAVE_MCP_OAUTH_RESOURCE_URL: 'https://env-search.example.com:443/mcp',
+      BRAVE_MCP_OAUTH_AUDIENCE: 'https://env-search.example.com:443/mcp',
+      BRAVE_MCP_OAUTH_REQUIRED_SCOPES: 'search:read, tools:list',
+    };
+    const runtimeConfig = resolveRuntimeConfig({ env, warn: () => {} });
+    expect(runtimeConfig.featureConfig.auth.oauth).toMatchObject({
+      resourceUrl: env.BRAVE_MCP_OAUTH_RESOURCE_URL,
+      audience: env.BRAVE_MCP_OAUTH_AUDIENCE,
+      requiredScopes: ['search:read', 'tools:list'],
+    });
+
+    const file = resolveRuntimeConfig({
+      env: { ...env, BRAVE_MCP_OAUTH_REQUIRED_SCOPES: 'ignored:scope' },
+      explicitConfigPath: path.join(FIXTURES_DIR, 'config.oauth-resource.toml'),
+      warn: () => {},
+    });
+    expect(file.featureConfig.auth.oauth).toMatchObject({
+      resourceUrl: 'https://search.example.com:443/mcp',
+      audience: 'https://search.example.com:443/mcp',
+      requiredScopes: ['search:read', 'tools:list'],
+    });
+    expect(file.maskedForDisplay).toMatchObject({ auth: { oauth: file.featureConfig.auth.oauth } });
+    expect(file.unknownKeys).toEqual([]);
+    expect(file.ignoredEnvVars).toContain('BRAVE_MCP_OAUTH_RESOURCE_URL');
+    expect(file.ignoredEnvVars).toContain('BRAVE_MCP_OAUTH_REQUIRED_SCOPES');
+  });
+
+  it.each(['BRAVE_MCP_OAUTH_RESOURCE_URL', 'BRAVE_MCP_OAUTH_REQUIRED_SCOPES'])('rejects an explicitly blank %s', (variable) => {
+    for (const blank of ['', ' \t ']) {
+      expect(() => resolveRuntimeConfig({
+        env: { BRAVE_MCP_OAUTH_ISSUER: 'https://idp.example.com', [variable]: blank },
+        warn: () => {},
+      })).toThrow(`${variable} must not be empty`);
+    }
+  });
+
+  it.each([
+    { env: { BRAVE_MCP_OAUTH_RESOURCE_URL: 'http://search.example.com/mcp' }, error: /must be an HTTPS URL/ },
+    { env: { BRAVE_MCP_OAUTH_RESOURCE_URL: 'https://search.example.com/mcp/' }, error: /must be an HTTPS URL/ },
+    { env: { BRAVE_MCP_OAUTH_RESOURCE_URL: 'https://search.example.com/mcp?x=1' }, error: /must be an HTTPS URL/ },
+    { env: { BRAVE_MCP_OAUTH_REQUIRED_SCOPES: 'search:read' }, error: /requires auth\.oauth\.audience or auth\.oauth\.resourceUrl/ },
+    { env: { BRAVE_MCP_OAUTH_REQUIRED_SCOPES: 'search:read,,tools:list' }, error: /valid OAuth scope tokens/ },
+    {
+      env: { BRAVE_MCP_OAUTH_RESOURCE_URL: 'https://search.example.com/mcp', BRAVE_MCP_OAUTH_AUDIENCE: 'https://search.example.com/other' },
+      error: /must match auth\.oauth\.resourceUrl/,
+    },
+  ])('rejects OAuth resource or scope configuration that cannot enforce its audience', ({ env, error }) => {
+    expect(() => resolveRuntimeConfig({
+      env: { BRAVE_MCP_OAUTH_ISSUER: 'https://idp.example.com', ...env },
+      warn: () => {},
+    })).toThrow(error);
+  });
+
   it('fails fast for invalid OAuth config combinations', () => {
     expect(() => resolveRuntimeConfig({
       env: {

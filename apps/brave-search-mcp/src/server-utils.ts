@@ -2,13 +2,14 @@
  * Shared utilities for running MCP servers with various transports.
  */
 
-import type { AuthInfo, McpServer, OAuthTokenVerifier } from '@modelcontextprotocol/server';
+import type { AuthInfo, AuthMetadataOptions, McpServer, OAuthTokenVerifier } from '@modelcontextprotocol/server';
+import type { Context } from 'hono';
 import type { CallerIdentity } from './auth/identity-context.js';
 import type { AuthConfig, ServerFeatureConfig } from './config-loader.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import process from 'node:process';
 import { serve } from '@hono/node-server';
-import { bearerAuthChallengeResponse, createMcpHandler, localhostAllowedOrigins, originValidationResponse, requireBearerAuth } from '@modelcontextprotocol/server';
+import { bearerAuthChallengeResponse, createMcpHandler, getOAuthProtectedResourceMetadataUrl as getCanonicalMetadataUrl, localhostAllowedOrigins, oauthMetadataResponse, originValidationResponse, requireBearerAuth } from '@modelcontextprotocol/server';
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
@@ -18,7 +19,7 @@ import { createRequestContext, runWithCallerIdentity, runWithRequestContext } fr
 import { createJwtTokenVerifier } from './auth/jwt-bearer.js';
 import {
   buildOAuthProtectedResourceMetadata,
-  createOAuthTokenVerifier,
+  createOAuthAuthentication,
   getOAuthProtectedResourceMetadataUrl,
   OAUTH_PROTECTED_RESOURCE_METADATA_PATH,
 } from './auth/oauth-resource-server.js';
@@ -44,11 +45,14 @@ class CallerContextStdioTransport extends StdioServerTransport {
 interface HttpAuthentication {
   authSource: 'oauth' | 'jwt' | 'http-api-key';
   verifier: OAuthTokenVerifier;
+  expectedResource?: URL;
+  resourceUrl?: URL;
+  requiredScopes?: string[];
 }
 
 async function createHttpAuthentication(auth: AuthConfig | undefined): Promise<HttpAuthentication | undefined> {
   if (auth?.oauth)
-    return { authSource: 'oauth', verifier: await createOAuthTokenVerifier(auth.oauth) };
+    return { authSource: 'oauth', ...await createOAuthAuthentication(auth.oauth) };
   if (auth?.jwt)
     return { authSource: 'jwt', verifier: await createJwtTokenVerifier(auth.jwt) };
   if (auth?.httpApiKey !== undefined)
@@ -156,14 +160,31 @@ export async function startStreamableHttpServer(
       await next();
     });
   }
-  app.use('*', cors({ exposeHeaders: ['WWW-Authenticate'] }));
-
   const oauthConfig = options?.auth?.oauth;
   const httpAuth = await createHttpAuthentication(options?.auth);
+  const resourceUrl = httpAuth?.resourceUrl;
+  const canonicalMetadataUrl = resourceUrl && getCanonicalMetadataUrl(resourceUrl);
+  if (oauthConfig && resourceUrl && canonicalMetadataUrl) {
+    const metadataOptions: AuthMetadataOptions = {
+      // The SDK reads only issuer on the protected-resource path.
+      oauthMetadata: { issuer: oauthConfig.issuer } as AuthMetadataOptions['oauthMetadata'],
+      resourceServerUrl: resourceUrl,
+      scopesSupported: httpAuth?.requiredScopes,
+    };
+    const serveProtectedResourceMetadata = (c: Context) => {
+      // Always give the SDK the protected-resource path, including for the root alias.
+      const request = new Request(canonicalMetadataUrl, { method: c.req.method, headers: c.req.raw.headers });
+      return oauthMetadataResponse(request, metadataOptions) ?? c.notFound();
+    };
+    app.all(new URL(canonicalMetadataUrl).pathname, serveProtectedResourceMetadata);
+    app.all(OAUTH_PROTECTED_RESOURCE_METADATA_PATH, serveProtectedResourceMetadata);
+  }
 
-  if (oauthConfig) {
+  app.use('*', cors({ exposeHeaders: ['WWW-Authenticate'] }));
+
+  if (oauthConfig && !resourceUrl) {
     app.get(OAUTH_PROTECTED_RESOURCE_METADATA_PATH, c =>
-      c.json(buildOAuthProtectedResourceMetadata(c.req.url, oauthConfig)));
+      c.json(buildOAuthProtectedResourceMetadata(c.req.url, oauthConfig, httpAuth?.requiredScopes)));
   }
 
   const handler = createMcpHandler(createServer, { legacy: 'reject' });
@@ -174,7 +195,9 @@ export async function startStreamableHttpServer(
     if (httpAuth) {
       const authOptions = {
         verifier: httpAuth.verifier,
-        resourceMetadataUrl: httpAuth.authSource === 'oauth' ? getOAuthProtectedResourceMetadataUrl(request.url) : undefined,
+        requiredScopes: httpAuth.requiredScopes,
+        expectedResource: httpAuth.expectedResource,
+        resourceMetadataUrl: canonicalMetadataUrl ?? (httpAuth.authSource === 'oauth' ? getOAuthProtectedResourceMetadataUrl(request.url) : undefined),
       };
 
       // The SDK uses the first comma-separated value and the first two space-separated fields.

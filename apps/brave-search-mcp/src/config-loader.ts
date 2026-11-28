@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { parse, TomlError } from 'smol-toml';
+import { resolveOAuthResourceSettings } from './auth/oauth-settings.js';
 
 export interface AuthConfig {
   httpApiKey?: string;
@@ -16,6 +17,8 @@ export interface AuthConfig {
     clientId?: string;
     clientSecret?: string;
     verifyStrategy?: 'jwks' | 'introspect';
+    resourceUrl?: string;
+    requiredScopes?: string[];
   };
 }
 
@@ -87,6 +90,8 @@ const IGNORED_FEATURE_ENV_VARS = [
   'BRAVE_MCP_OAUTH_CLIENT_ID',
   'BRAVE_MCP_OAUTH_CLIENT_SECRET',
   'BRAVE_MCP_OAUTH_VERIFY_STRATEGY',
+  'BRAVE_MCP_OAUTH_RESOURCE_URL',
+  'BRAVE_MCP_OAUTH_REQUIRED_SCOPES',
   'BRAVE_MCP_POLICY_FILE',
   'BRAVE_MCP_POLICY_REDACT',
   'BRAVE_MCP_REQUEST_LIMIT',
@@ -216,6 +221,10 @@ function buildAuthConfigFromEnv(env: NodeJS.ProcessEnv): AuthConfig {
   const oauthClientId = normalizeOptionalString(env.BRAVE_MCP_OAUTH_CLIENT_ID);
   const oauthClientSecret = normalizeOptionalString(env.BRAVE_MCP_OAUTH_CLIENT_SECRET);
   const oauthVerifyStrategy = parseOptionalVerifyStrategy(env.BRAVE_MCP_OAUTH_VERIFY_STRATEGY);
+  const oauthResourceUrl = validateOptionalString(env.BRAVE_MCP_OAUTH_RESOURCE_URL, 'BRAVE_MCP_OAUTH_RESOURCE_URL');
+  const oauthRequiredScopes = validateOptionalString(env.BRAVE_MCP_OAUTH_REQUIRED_SCOPES, 'BRAVE_MCP_OAUTH_REQUIRED_SCOPES')
+    ?.split(',')
+    .map(scope => scope.trim());
 
   if (httpApiKey !== undefined)
     auth.httpApiKey = httpApiKey;
@@ -232,7 +241,7 @@ function buildAuthConfigFromEnv(env: NodeJS.ProcessEnv): AuthConfig {
       clockSkewSeconds,
     };
   }
-  if (oauthIssuer || oauthAudience || oauthClientId || oauthClientSecret || oauthVerifyStrategy) {
+  if (oauthIssuer || oauthAudience || oauthClientId || oauthClientSecret || oauthVerifyStrategy || oauthResourceUrl || oauthRequiredScopes) {
     if (!oauthIssuer)
       throw new Error('Config error: auth.oauth.issuer is required when OAuth env vars are set');
     auth.oauth = {
@@ -241,6 +250,8 @@ function buildAuthConfigFromEnv(env: NodeJS.ProcessEnv): AuthConfig {
       clientId: oauthClientId,
       clientSecret: oauthClientSecret,
       verifyStrategy: oauthVerifyStrategy,
+      resourceUrl: oauthResourceUrl,
+      requiredScopes: oauthRequiredScopes,
     };
   }
 
@@ -286,6 +297,8 @@ function validateAuthConfig(table: ConfigTable | undefined, path: string): AuthC
           clientId: validateOptionalString(oauthTable.clientId, `${path}.oauth.clientId`),
           clientSecret: validateOptionalString(oauthTable.clientSecret, `${path}.oauth.clientSecret`),
           verifyStrategy: validateOptionalVerifyStrategy(oauthTable.verifyStrategy, `${path}.oauth.verifyStrategy`),
+          resourceUrl: validateOptionalString(oauthTable.resourceUrl, `${path}.oauth.resourceUrl`),
+          requiredScopes: validateOptionalStringArray(oauthTable.requiredScopes, `${path}.oauth.requiredScopes`),
         }
       : undefined,
   };
@@ -294,6 +307,8 @@ function validateAuthConfig(table: ConfigTable | undefined, path: string): AuthC
 function validateResolvedAuthConfig(auth: AuthConfig): AuthConfig {
   if (!auth.oauth)
     return auth;
+
+  resolveOAuthResourceSettings(auth.oauth);
 
   const verifyStrategy = auth.oauth.verifyStrategy ?? 'jwks';
   if (auth.oauth.clientSecret && !auth.oauth.clientId) {
@@ -386,6 +401,8 @@ function collectUnknownKeys(parsed: ConfigTable): string[] {
         clientId: true,
         clientSecret: true,
         verifyStrategy: true,
+        resourceUrl: true,
+        requiredScopes: true,
       },
     },
     audit: {

@@ -160,6 +160,8 @@ When `BRAVE_MCP_CONFIG` is not set, these feature env vars are supported:
   - When unset, loopback bindings allow browser origins on loopback hostnames and other bindings keep open CORS. A configured list replaces the default. Requests without an Origin header are handled by the Host and authentication policies.
 - `BRAVE_MCP_REQUIRE_AUTH` (HTTP mode only): `true` requires an HTTP authentication mechanism at startup. A configured mechanism always protects `/mcp`.
 - `BRAVE_MCP_HTTP_API_KEY` (HTTP mode only): Static bearer key for incoming MCP requests. Use a key without whitespace or commas. `BRAVE_API_KEY` authenticates the server to Brave Search.
+- `BRAVE_MCP_OAUTH_RESOURCE_URL` (optional): Public HTTPS URL of the MCP endpoint, including `/mcp`.
+- `BRAVE_MCP_OAUTH_REQUIRED_SCOPES` (optional): Comma-separated scopes required for OAuth requests, such as `search:read`.
 - `BRAVE_MCP_POLICY_FILE`: JSON policy file path.
 - `BRAVE_MCP_POLICY_REDACT`: `true` to redact matched text instead of blocking it.
 - `BRAVE_MCP_REQUEST_LIMIT`: Positive integer request cap. The usage count persists across tool calls in a stdio connection. Persistence across HTTP requests is pending.
@@ -258,6 +260,14 @@ When multiple HTTP mechanisms are configured, the server selects OAuth first, JW
 When static-key auth is selected, startup now fails for an explicitly empty key or a key containing whitespace, commas, or characters that HTTP headers cannot carry. Earlier versions ignored an empty `BRAVE_MCP_HTTP_API_KEY` and trimmed surrounding whitespace from configured keys. For anonymous HTTP, unset the variable or omit `auth.httpApiKey` from TOML, and leave other auth mechanisms and the auth startup requirement unset. `--check-config` applies the static key format check offline when the key would be selected for HTTP.
 
 Missing or rejected credentials return HTTP `401` with an `invalid_token` JSON error and a `WWW-Authenticate: Bearer` challenge. OAuth challenges include `resource_metadata` for discovery. Allowed browser origins can read the challenge through CORS. Provider failures, such as an unavailable JWKS or introspection endpoint, return a generic `500 server_error`.
+
+### OAuth discovery and required scopes
+
+Set `auth.oauth.resourceUrl` in TOML or `BRAVE_MCP_OAUTH_RESOURCE_URL` in env mode to the public HTTPS `/mcp` URL. The server advertises `/.well-known/oauth-protected-resource/mcp` in its challenges and serves the same document at `/.well-known/oauth-protected-resource`. Both routes report the configured public URL behind a reverse proxy. Existing configurations without a resource URL continue to use root discovery.
+
+For URL audiences, configure the identity provider to issue the public `/mcp` URL as an audience. The server uses the resource URL as the expected audience by default. An explicit URL audience must identify the same endpoint. The server accepts the configured audience and the canonical URL it publishes in discovery, including when the configured audience spells out the default HTTPS port. For an opaque audience, set `auth.oauth.audience` or `BRAVE_MCP_OAUTH_AUDIENCE` to the identifier the provider issues specifically for this server. Configure the issuer to publish OAuth discovery metadata for the same issuer URL.
+
+After the identity provider issues the scopes your clients need, set `requiredScopes = ["search:read"]` in the `[auth.oauth]` table or set `BRAVE_MCP_OAUTH_REQUIRED_SCOPES=search:read`. Scope enforcement requires a configured audience or canonical resource URL. The server advertises the required scopes in discovery and challenges. Valid credentials missing a required scope receive HTTP `403 insufficient_scope`. Omit the setting or use an empty TOML array to leave scope enforcement off.
 
 ### Usage with ChatGPT
 

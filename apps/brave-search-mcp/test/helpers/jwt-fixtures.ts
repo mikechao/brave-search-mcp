@@ -15,7 +15,7 @@ let signingKeyPromise: Promise<JwtFixtureSigningKey> | undefined;
 
 interface CreateJwtFixtureTokenOptions {
   subject?: string | null;
-  audience?: string;
+  audience?: string | string[];
   issuer?: string;
   issuedAt?: number;
   expiresAt?: number;

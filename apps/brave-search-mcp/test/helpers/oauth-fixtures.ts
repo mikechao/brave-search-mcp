@@ -18,10 +18,11 @@ export const OAUTH_FIXTURE_JWKS_URI = `${OAUTH_FIXTURE_ISSUER}${OAUTH_FIXTURE_JW
 export const OAUTH_FIXTURE_INTROSPECTION_ENDPOINT = `${OAUTH_FIXTURE_ISSUER}${OAUTH_FIXTURE_INTROSPECTION_PATH}`;
 
 interface CreateOAuthFixtureTokenOptions {
-  audience?: string;
+  audience?: string | string[];
   issuer?: string;
   scope?: string | string[];
   subject?: string | null;
+  expiresAt?: number;
 }
 
 interface BuildOAuthMetadataOverrides {
@@ -35,6 +36,7 @@ interface BuildOAuthIntrospectionResponseOptions {
   active?: boolean;
   audience?: string | string[];
   exp?: number;
+  issuer?: string;
   nbf?: number;
   scope?: string | string[];
   subject?: string | null;
@@ -58,6 +60,7 @@ export async function createOAuthAccessToken(
     audience: options.audience ?? OAUTH_FIXTURE_AUDIENCE,
     issuer: options.issuer ?? OAUTH_FIXTURE_ISSUER,
     scope: options.scope ?? OAUTH_FIXTURE_SCOPES.join(' '),
+    expiresAt: options.expiresAt,
   });
 }
 
@@ -66,6 +69,11 @@ export function buildOAuthAuthorizationServerMetadata(
 ): Record<string, unknown> {
   return {
     issuer: overrides.issuer ?? OAUTH_FIXTURE_ISSUER,
+    authorization_endpoint: new URL('/authorize', overrides.issuer ?? OAUTH_FIXTURE_ISSUER).href,
+    token_endpoint: new URL('/token', overrides.issuer ?? OAUTH_FIXTURE_ISSUER).href,
+    response_types_supported: ['code'],
+    code_challenge_methods_supported: ['S256'],
+    token_endpoint_auth_methods_supported: ['none'],
     jwks_uri: overrides.jwks_uri ?? OAUTH_FIXTURE_JWKS_URI,
     introspection_endpoint: overrides.introspection_endpoint ?? OAUTH_FIXTURE_INTROSPECTION_ENDPOINT,
     introspection_endpoint_auth_methods_supported: overrides.introspection_endpoint_auth_methods_supported
@@ -84,6 +92,7 @@ export function buildOAuthIntrospectionResponse(
     active: options.active ?? true,
     aud: options.audience ?? OAUTH_FIXTURE_AUDIENCE,
     exp: options.exp ?? nowInSeconds + 300,
+    ...(options.issuer !== undefined ? { iss: options.issuer } : {}),
     ...(options.nbf !== undefined ? { nbf: options.nbf } : {}),
     ...(subject ? { sub: subject } : {}),
     ...(scope !== undefined ? { scope } : {}),

@@ -1,11 +1,11 @@
 import type { OAuthTokenVerifier } from '@modelcontextprotocol/server';
 import type { JSONWebKeySet } from 'jose';
-import type { AuthConfig } from '../config-loader.js';
+import type { OAuthAuthConfig, OAuthResourceSettings } from './oauth-settings.js';
 import { Buffer } from 'node:buffer';
-import { invalidBearerToken, NON_EXPIRING_AUTH_DEADLINE, normalizeScopes } from './bearer-token.js';
+import { findAudience, invalidBearerToken, NON_EXPIRING_AUTH_DEADLINE, normalizeScopes } from './bearer-token.js';
 import { createJwksTokenVerifier, DEFAULT_CLOCK_SKEW_SECONDS } from './jwt-bearer.js';
+import { resolveOAuthResourceSettings } from './oauth-settings.js';
 
-type OAuthAuthConfig = NonNullable<AuthConfig['oauth']>;
 type OAuthVerifyStrategy = NonNullable<OAuthAuthConfig['verifyStrategy']>;
 
 interface AuthorizationServerMetadata {
@@ -19,6 +19,7 @@ interface IntrospectionResponseShape {
   active?: boolean;
   aud?: string | string[];
   exp?: number;
+  iss?: string;
   nbf?: number;
   scope?: string | string[];
   sub?: string;
@@ -29,28 +30,32 @@ export interface OAuthProtectedResourceMetadata {
   authorization_servers: string[];
   bearer_methods_supported: string[];
   resource: string;
+  scopes_supported?: string[];
 }
 
 export const OAUTH_PROTECTED_RESOURCE_METADATA_PATH = '/.well-known/oauth-protected-resource';
 
-export async function createOAuthTokenVerifier(oauthConfig: OAuthAuthConfig): Promise<OAuthTokenVerifier> {
-  const authorizationServerMetadata = await loadAuthorizationServerMetadata(oauthConfig.issuer);
-  const verifyStrategy = oauthConfig.verifyStrategy ?? 'jwks';
+export async function createOAuthAuthentication(oauthConfig: OAuthAuthConfig) {
+  const settings = resolveOAuthResourceSettings(oauthConfig);
+  const strictIssuer = !!(settings.resourceUrl || settings.requiredScopes);
+  const metadata = await loadAuthorizationServerMetadata(oauthConfig.issuer, strictIssuer);
+  const verifier = oauthConfig.verifyStrategy === 'introspect'
+    ? createIntrospectionTokenVerifier(oauthConfig, metadata, settings, strictIssuer)
+    : await createOAuthJwksTokenVerifier(oauthConfig.issuer, metadata, settings);
 
-  if (verifyStrategy === 'introspect')
-    return createIntrospectionTokenVerifier(oauthConfig, authorizationServerMetadata);
-
-  return createOAuthJwksTokenVerifier(oauthConfig, authorizationServerMetadata);
+  return { verifier, resourceUrl: settings.resourceUrl, expectedResource: settings.expectedResource, requiredScopes: settings.requiredScopes };
 }
 
 export function buildOAuthProtectedResourceMetadata(
   requestUrl: string,
   oauthConfig: OAuthAuthConfig,
+  requiredScopes?: string[],
 ): OAuthProtectedResourceMetadata {
   return {
     resource: new URL('/mcp', requestUrl).toString(),
     authorization_servers: [oauthConfig.issuer],
     bearer_methods_supported: ['header'],
+    ...(requiredScopes ? { scopes_supported: requiredScopes } : {}),
   };
 }
 
@@ -59,26 +64,29 @@ export function getOAuthProtectedResourceMetadataUrl(requestUrl: string): string
 }
 
 async function createOAuthJwksTokenVerifier(
-  oauthConfig: OAuthAuthConfig,
+  issuer: string,
   metadata: AuthorizationServerMetadata,
+  settings: OAuthResourceSettings,
 ): Promise<OAuthTokenVerifier> {
   const jwksUri = metadata.jwks_uri;
   if (!jwksUri) {
     throw new Error(
-      `OAuth auth startup error: authorization server metadata for ${oauthConfig.issuer} did not include jwks_uri`,
+      `OAuth auth startup error: authorization server metadata for ${issuer} did not include jwks_uri`,
     );
   }
 
   await loadJsonWebKeySet(jwksUri);
   return createJwksTokenVerifier(jwksUri, DEFAULT_CLOCK_SKEW_SECONDS, {
-    audience: oauthConfig.audience,
-    issuer: oauthConfig.issuer,
-  });
+    audience: settings.audience,
+    issuer,
+  }, settings.expectedResource);
 }
 
 function createIntrospectionTokenVerifier(
   oauthConfig: OAuthAuthConfig,
   metadata: AuthorizationServerMetadata,
+  settings: OAuthResourceSettings,
+  strictIssuer: boolean,
 ): OAuthTokenVerifier {
   const introspectionEndpoint = metadata.introspection_endpoint;
   if (!introspectionEndpoint) {
@@ -136,7 +144,10 @@ function createIntrospectionTokenVerifier(
         throw new TypeError('Invalid introspection time claim');
       if (parsed.token_type && parsed.token_type.toLowerCase() !== 'bearer')
         throw invalidBearerToken();
-      if (typeof parsed.sub !== 'string' || !parsed.sub || !matchesAudience(parsed.aud, oauthConfig.audience))
+      if (strictIssuer && parsed.iss !== undefined && parsed.iss !== oauthConfig.issuer)
+        throw invalidBearerToken();
+      const audience = settings.audience && findAudience(parsed.aud, settings.audience);
+      if (typeof parsed.sub !== 'string' || !parsed.sub || (settings.audience && !audience))
         throw invalidBearerToken();
 
       // Introspection accepts equality at the last whole second within tolerance.
@@ -147,12 +158,18 @@ function createIntrospectionTokenVerifier(
       if (now >= expiresAt || (parsed.nbf !== undefined && parsed.nbf > now + DEFAULT_CLOCK_SKEW_SECONDS))
         throw invalidBearerToken();
 
-      return { token, clientId: parsed.sub, scopes: normalizeScopes(parsed.scope), expiresAt };
+      return {
+        token,
+        clientId: parsed.sub,
+        scopes: normalizeScopes(parsed.scope),
+        expiresAt,
+        ...(settings.expectedResource && audience ? { resource: new URL(audience) } : {}),
+      };
     },
   };
 }
 
-async function loadAuthorizationServerMetadata(issuer: string): Promise<AuthorizationServerMetadata> {
+async function loadAuthorizationServerMetadata(issuer: string, strictIssuer: boolean): Promise<AuthorizationServerMetadata> {
   const discoveryUrls = [
     buildIssuerWellKnownUrl(issuer, 'oauth-authorization-server'),
     buildIssuerWellKnownUrl(issuer, 'openid-configuration'),
@@ -162,6 +179,8 @@ async function loadAuthorizationServerMetadata(issuer: string): Promise<Authoriz
   for (const discoveryUrl of discoveryUrls) {
     try {
       const metadata = await fetchAuthorizationServerMetadata(discoveryUrl);
+      if (strictIssuer && metadata.issuer !== issuer)
+        throw new Error('authorization server metadata must identify the configured issuer');
       if (metadata.issuer && normalizeIssuerUrl(metadata.issuer) !== normalizeIssuerUrl(issuer)) {
         throw new Error(
           `issuer mismatch: expected ${normalizeIssuerUrl(issuer)}, got ${normalizeIssuerUrl(metadata.issuer)}`,
@@ -273,16 +292,6 @@ function isJsonWebKeySet(value: unknown): value is JSONWebKeySet {
 
 function isIntrospectionResponse(value: unknown): value is IntrospectionResponseShape {
   return typeof value === 'object' && value !== null;
-}
-
-function matchesAudience(actualAudience: string | string[] | undefined, expectedAudience: string | undefined): boolean {
-  if (!expectedAudience)
-    return true;
-  if (typeof actualAudience === 'string')
-    return actualAudience === expectedAudience;
-  if (Array.isArray(actualAudience))
-    return actualAudience.includes(expectedAudience);
-  return false;
 }
 
 function normalizeIssuerUrl(issuer: string): string {

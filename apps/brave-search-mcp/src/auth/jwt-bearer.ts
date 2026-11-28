@@ -2,7 +2,7 @@ import type { OAuthTokenVerifier } from '@modelcontextprotocol/server';
 import type { JSONWebKeySet, JWTVerifyOptions } from 'jose';
 import type { AuthConfig } from '../config-loader.js';
 import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
-import { invalidBearerToken, normalizeScopes } from './bearer-token.js';
+import { findAudience, invalidBearerToken, normalizeScopes } from './bearer-token.js';
 
 export const DEFAULT_CLOCK_SKEW_SECONDS = 30;
 
@@ -19,6 +19,7 @@ export function createJwksTokenVerifier(
   jwksUri: string,
   clockTolerance: number,
   claims: Pick<JWTVerifyOptions, 'audience' | 'issuer'>,
+  expectedResource?: URL,
 ): OAuthTokenVerifier {
   if (!Number.isSafeInteger(clockTolerance) || clockTolerance < 0)
     throw new RangeError('JWT auth startup error: clock tolerance must be a non-negative safe integer');
@@ -51,12 +52,18 @@ export function createJwksTokenVerifier(
       if (typeof payload.sub !== 'string' || !payload.sub || typeof payload.exp !== 'number' || !Number.isFinite(payload.exp))
         throw invalidBearerToken();
 
+      // jose checks expiry against a whole epoch second.
+      const expiresAt = Math.ceil(payload.exp + clockTolerance);
+      if (expiresAt <= Date.now() / 1000)
+        throw invalidBearerToken();
+      const resourceAudience = expectedResource && claims.audience && findAudience(payload.aud, claims.audience);
+
       return {
         token,
         clientId: payload.sub,
         scopes: normalizeScopes(payload.scope),
-        // jose checks expiry against a whole epoch second.
-        expiresAt: Math.ceil(payload.exp + clockTolerance),
+        expiresAt,
+        ...(resourceAudience ? { resource: new URL(resourceAudience) } : {}),
       };
     },
   };

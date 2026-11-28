@@ -1,0 +1,8 @@
+[auth.oauth]
+issuer = "https://idp.example.com"
+resourceUrl = "https://search.example.com:443/mcp"
+audience = "https://search.example.com:443/mcp"
+requiredScopes = [
+  "search:read",
+  "tools:list",
+]
