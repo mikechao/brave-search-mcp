@@ -1,0 +1,12 @@
+.git
+.turbo
+.agent
+.agents
+.claude
+node_modules
+.pnpm-store
+**/dist
+**/coverage
+**/build-reports
+.env
+.env.*
