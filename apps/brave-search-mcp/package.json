@@ -74,7 +74,7 @@
     "pretest:integration:watch": "pnpm run build:sdk && pnpm run build:server",
     "test:integration:watch": "pnpm run build:test-server && vitest test/integration",
     "test:coverage": "shx rm -rf coverage && vitest run test/unit --coverage",
-    "changeset:version": "changeset version && node scripts/sync-manifest-version.js && node scripts/cleanup-changesets.js"
+    "changeset:version": "pnpm -w run changeset:version"
   },
   "dependencies": {
     "@hono/node-server": "2.1.6",
@@ -93,7 +93,6 @@
   },
   "devDependencies": {
     "@antfu/eslint-config": "^9.0.0",
-    "@changesets/cli": "^2.28.1",
     "@eslint-react/eslint-plugin": "^5.8.5",
     "@preact/preset-vite": "^2.10.5",
     "@tailwindcss/postcss": "^4.1.18",

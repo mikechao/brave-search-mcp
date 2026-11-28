@@ -10,9 +10,11 @@
     "test:unit": "pnpm -C apps/brave-search-mcp run test:unit",
     "clean": "turbo run clean",
     "prepare": "husky install",
-    "sync-readme": "node scripts/sync-readme.js"
+    "sync-readme": "node scripts/sync-readme.js",
+    "changeset:version": "changeset version && node apps/brave-search-mcp/scripts/sync-manifest-version.js"
   },
   "devDependencies": {
+    "@changesets/cli": "3.1.0",
     "husky": "^8.0.3",
     "turbo": "^2.9.14"
   },

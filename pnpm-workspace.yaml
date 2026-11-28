@@ -26,3 +26,18 @@ overrides:
   tinypool@<2.1.2: 2.1.2
   vite-prerender-plugin@<0.5.13: 0.5.13
   yaml: 2.9.0
+
+minimumReleaseAgeExclude:
+  - '@changesets/apply-release-plan@8.2.0'
+  - '@changesets/assemble-release-plan@7.1.0'
+  - '@changesets/changelog-git@1.0.1'
+  - '@changesets/cli@3.1.0'
+  - '@changesets/config@4.1.0'
+  - '@changesets/get-dependents-graph@3.0.1'
+  - '@changesets/git@4.0.2'
+  - '@changesets/parse@1.1.0'
+  - '@changesets/pre@3.0.1'
+  - '@changesets/read@1.1.0'
+  - '@changesets/should-skip-package@1.0.1'
+  - '@changesets/types@7.1.0'
+  - '@changesets/write@1.1.0'

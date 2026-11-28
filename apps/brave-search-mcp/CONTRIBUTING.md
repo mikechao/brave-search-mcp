@@ -213,12 +213,14 @@ This starts an interactive CLI to generate `manifest.json`.
 
 Only `apps/brave-search-mcp` is published to npm. The `brave-search` SDK is bundled into the server build.
 
+Run the Changesets commands from the repository root on Node.js 24, the same version used by the publish workflow.
+
 ### Release Process
 
 1. **Create a changeset**
 
    ```bash
-   pnpm -C apps/brave-search-mcp exec changeset
+   pnpm exec changeset
    ```
 
    Select `brave-search-mcp` and choose the appropriate version bump (patch/minor/major).
@@ -226,7 +228,7 @@ Only `apps/brave-search-mcp` is published to npm. The `brave-search` SDK is bund
 2. **Apply versions and sync manifest version**
 
    ```bash
-   pnpm -C apps/brave-search-mcp changeset:version
+   pnpm run changeset:version
    ```
 
    If tool names or tool descriptions changed, update `apps/brave-search-mcp/manifest.json` intentionally and run `pnpm -C apps/brave-search-mcp run check` before publishing.
@@ -254,7 +256,7 @@ HOST=127.0.0.1 ALLOWED_HOSTS=localhost,127.0.0.1 BRAVE_API_KEY=your_key_here npx
 ### Changeset Guidelines
 
 - Create a changeset for any user-facing behavior changes
-- Changesets are stored in `.changeset/` directory
+- Changesets are stored in the repository root’s `.changeset/` directory
 - Include a clear description of what changed
 
 ## Pull Requests
