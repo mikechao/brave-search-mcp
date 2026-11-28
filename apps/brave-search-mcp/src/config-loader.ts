@@ -26,11 +26,6 @@ export interface AuditConfig {
   hmacSecret?: string;
 }
 
-export interface PolicyConfig {
-  file?: string;
-  redact: boolean;
-}
-
 export interface GuardrailConfigResolved {
   requestLimit?: number;
   windowSeconds: number;
@@ -46,7 +41,6 @@ export interface ServerFeatureConfig {
 export interface FeatureConfig {
   auth: AuthConfig;
   audit: AuditConfig;
-  policy: PolicyConfig;
   guardrail: GuardrailConfigResolved;
   server: ServerFeatureConfig;
 }
@@ -57,9 +51,6 @@ export function createDefaultFeatureConfig(): FeatureConfig {
     audit: {
       enabled: false,
       logRaw: false,
-    },
-    policy: {
-      redact: false,
     },
     guardrail: {
       windowSeconds: 0,
@@ -77,10 +68,6 @@ export function resolveRuntimeConfig(env: NodeJS.ProcessEnv): FeatureConfig {
       enabled: parseEnvBoolean(env.BRAVE_MCP_AUDIT_LOG),
       logRaw: parseEnvBoolean(env.BRAVE_MCP_AUDIT_LOG_RAW),
       hmacSecret: normalizeOptionalString(env.BRAVE_MCP_AUDIT_HMAC_SECRET),
-    },
-    policy: {
-      file: normalizeOptionalString(env.BRAVE_MCP_POLICY_FILE),
-      redact: parseEnvBoolean(env.BRAVE_MCP_POLICY_REDACT),
     },
     guardrail: {
       requestLimit: parseEnvPositiveInteger(env.BRAVE_MCP_REQUEST_LIMIT),

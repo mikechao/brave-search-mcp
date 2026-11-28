@@ -28,7 +28,6 @@ describe('config-loader', () => {
       BRAVE_MCP_JWKS_URI: 'https://env-idp.example.com/.well-known/jwks.json',
       BRAVE_MCP_AUTH_AUDIENCE: 'env-audience',
       BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS: '45',
-      BRAVE_MCP_POLICY_REDACT: 'true',
       ALLOWED_HOSTS: 'localhost',
     });
 
@@ -37,7 +36,6 @@ describe('config-loader', () => {
       audience: 'env-audience',
       clockSkewSeconds: 45,
     });
-    expect(featureConfig.policy).toEqual({ redact: true, file: undefined });
     expect(featureConfig.server.allowedHosts).toEqual(['localhost']);
   });
 
@@ -48,7 +46,7 @@ describe('config-loader', () => {
       BRAVE_MCP_OAUTH_CLIENT_ID: 'oauth-client-123',
       BRAVE_MCP_OAUTH_CLIENT_SECRET: 'oauth-secret-123',
       BRAVE_MCP_OAUTH_VERIFY_STRATEGY: 'introspect',
-      BRAVE_MCP_POLICY_REDACT: 'true',
+      BRAVE_MCP_AUDIT_LOG: 'true',
     });
 
     expect(featureConfig.auth.oauth).toEqual({
@@ -58,7 +56,7 @@ describe('config-loader', () => {
       clientSecret: 'oauth-secret-123',
       verifyStrategy: 'introspect',
     });
-    expect(featureConfig.policy).toEqual({ redact: true, file: undefined });
+    expect(featureConfig.audit.enabled).toBe(true);
   });
 
   it('reads OAuth resource discovery and scopes from env', () => {

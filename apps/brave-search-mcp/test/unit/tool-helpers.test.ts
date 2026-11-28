@@ -351,8 +351,6 @@ describe('toolHelpers', () => {
       expect(captured.mock.calls[0][0]).toMatchObject({
         outcome: 'success',
         input: { query: 'hello' },
-        effectiveInput: { query: 'hello' },
-        wasRedacted: false,
         transport: 'stdio',
         authSource: 'none',
         requestId: expect.any(String),
@@ -412,8 +410,7 @@ describe('toolHelpers', () => {
       expect(captured).toHaveBeenCalledOnce();
       expect(captured.mock.calls[0][0]).toMatchObject({
         outcome: 'error',
-        effectiveInput: { query: 'hello' },
-        wasRedacted: false,
+        input: { query: 'hello' },
         errorMessage: 'fail',
       });
       expect(result.isError).toBe(true);
@@ -432,8 +429,7 @@ describe('toolHelpers', () => {
       expect(captured).toHaveBeenCalledOnce();
       expect(captured.mock.calls[0][0]).toMatchObject({
         outcome: 'denied',
-        effectiveInput: { query: 'hello' },
-        wasRedacted: false,
+        input: { query: 'hello' },
         denyCode: 'DENY_CODE',
         denyReason: 'denied',
       });
@@ -495,80 +491,6 @@ describe('toolHelpers', () => {
       expect(result.content[0]).toMatchObject({ type: 'text', text: 'ok' });
       expect(consoleSpy).toHaveBeenCalledWith(expect.stringMatching(/Error in after\(\) interceptor/), expect.any(Error));
       consoleSpy.mockRestore();
-    });
-
-    it('passes redactedInput from before() to executeCore instead of original input', async () => {
-      const capturedInput: unknown[] = [];
-      const interceptors: ToolInterceptor[] = [
-        {
-          async before() {
-            return { allow: true, redactedInput: { query: '[REDACTED]' } };
-          },
-        },
-      ];
-      await executeTool({
-        toolName: 'test_tool',
-        input: { query: 'forbidden term' },
-        executeCore: async (input) => {
-          capturedInput.push(input);
-          return { content: [{ type: 'text' as const, text: 'ok' }] };
-        },
-        interceptors,
-      });
-      expect(capturedInput).toHaveLength(1);
-      expect((capturedInput[0] as Record<string, unknown>).query).toBe('[REDACTED]');
-    });
-
-    it('each successive before() hook receives input accumulated from prior redactions', async () => {
-      const seenBySecond: unknown[] = [];
-      const interceptors: ToolInterceptor[] = [
-        {
-          async before(ctx) {
-            return { allow: true, redactedInput: { ...ctx.input, query: '[REDACTED]' } };
-          },
-        },
-        {
-          async before(ctx) {
-            seenBySecond.push(ctx.input.query);
-          },
-        },
-      ];
-      await executeTool({
-        toolName: 'test_tool',
-        input: { query: 'secret' },
-        executeCore: makeSuccessCore(),
-        interceptors,
-      });
-      expect(seenBySecond[0]).toBe('[REDACTED]');
-    });
-
-    it('after() hooks always see the original input even when before() hooks returned redactedInput', async () => {
-      const seenInAfter: Array<{ input: unknown; effectiveInput: unknown; wasRedacted: boolean }> = [];
-      const interceptors: ToolInterceptor[] = [
-        {
-          async before(ctx) {
-            return { allow: true, redactedInput: { ...ctx.input, query: '[REDACTED]' } };
-          },
-          async after(ctx) {
-            seenInAfter.push({
-              input: ctx.input.query,
-              effectiveInput: ctx.effectiveInput.query,
-              wasRedacted: ctx.wasRedacted,
-            });
-          },
-        },
-      ];
-      await executeTool({
-        toolName: 'test_tool',
-        input: { query: 'original' },
-        executeCore: makeSuccessCore(),
-        interceptors,
-      });
-      expect(seenInAfter[0]).toEqual({
-        input: 'original',
-        effectiveInput: '[REDACTED]',
-        wasRedacted: true,
-      });
     });
   });
 });

@@ -89,13 +89,11 @@ export class AuditLoggingInterceptor implements ToolInterceptor {
       ...this.serializeOptionalTextField('query', query),
       hasUrl: url !== undefined,
       ...this.serializeOptionalTextField('url', url),
-      // Audit the caller's original request, not the potentially redacted effective input.
-      // `wasRedacted` signals that execution used a sanitized form instead.
       // `callerId` is the normalized identity surface. Audit logs must not try to
       // reconstruct credentials or auth material from transport-specific inputs.
       justificationProvided: hasMeaningfulJustification,
       ...this.serializeOptionalTextField('justification', justification),
-      wasRedacted: context.wasRedacted,
+      wasRedacted: false, // Keep this field in the version 1 audit event schema.
       ...(context.denyCode ? { denyCode: context.denyCode } : {}),
       ...(context.denyReason ? { denyReason: context.denyReason } : {}),
       ...(context.errorMessage ? { errorMessage: context.errorMessage } : {}),

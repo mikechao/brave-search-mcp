@@ -22,12 +22,10 @@ function makeAfterContext(
     ...overrides,
     toolName: 'test_tool',
     input: overrides.input ?? Object.freeze({ query: 'secret plan', justification: 'Investigate customer issue' }),
-    effectiveInput: overrides.effectiveInput ?? Object.freeze({ query: 'secret plan', justification: 'Investigate customer issue' }),
     isFallback: overrides.isFallback ?? false,
     startedAtMs: overrides.startedAtMs ?? 1000,
     endedAtMs: overrides.endedAtMs ?? 1012,
     outcome: overrides.outcome ?? 'success',
-    wasRedacted: overrides.wasRedacted ?? false,
     requestId: overrides.requestId ?? 'req-after',
     transport: overrides.transport ?? 'stdio',
     authSource: overrides.authSource ?? 'stdio-process',
@@ -72,7 +70,6 @@ describe('auditLoggingInterceptor', () => {
 
     await interceptor.after(makeAfterContext({
       input: Object.freeze({ query: 'visible text', justification: 'Allowed for debugging' }),
-      effectiveInput: Object.freeze({ query: 'visible text', justification: 'Allowed for debugging' }),
     }));
 
     const event = JSON.parse(String(stderrSpy.mock.calls[0][0]));
@@ -99,31 +96,28 @@ describe('auditLoggingInterceptor', () => {
 
     await interceptor.after(makeAfterContext({
       outcome: 'denied',
-      denyCode: 'POLICY_DENIED',
-      denyReason: 'Query matched policy rule: "secret"',
+      denyCode: 'RATE_LIMITED',
+      denyReason: 'Request limit of 1 exceeded.',
     }));
 
     const event = JSON.parse(String(stderrSpy.mock.calls[0][0]));
     expect(event.outcome).toBe('denied');
-    expect(event.denyCode).toBe('POLICY_DENIED');
-    expect(event.denyReason).toContain('policy rule');
+    expect(event.denyCode).toBe('RATE_LIMITED');
+    expect(event.denyReason).toBe('Request limit of 1 exceeded.');
     stderrSpy.mockRestore();
   });
 
-  it('records redaction and fallback metadata', async () => {
+  it('records fallback metadata', async () => {
     const interceptor = new AuditLoggingInterceptor({ auditLoggingEnabled: true, logRawInputs: false, requireJustification: false });
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
 
     await interceptor.after(makeAfterContext({
       isFallback: true,
-      wasRedacted: true,
-      input: Object.freeze({ query: 'original secret', justification: 'Why', url: 'https://example.com/page' }),
-      effectiveInput: Object.freeze({ query: '[REDACTED]', justification: 'Why', url: 'https://example.com/page' }),
+      input: Object.freeze({ query: 'fallback search', justification: 'Why', url: 'https://example.com/page' }),
     }));
 
     const event = JSON.parse(String(stderrSpy.mock.calls[0][0]));
     expect(event.isFallback).toBe(true);
-    expect(event.wasRedacted).toBe(true);
     expect(event.hasUrl).toBe(true);
     expect(event.urlHash).toMatch(/^[a-f0-9]{64}$/);
     stderrSpy.mockRestore();
@@ -135,7 +129,6 @@ describe('auditLoggingInterceptor', () => {
 
     await interceptor.after(makeAfterContext({
       input: Object.freeze({ url: 'https://example.com/doc', justification: 'Read a specific page' }),
-      effectiveInput: Object.freeze({ url: 'https://example.com/doc', justification: 'Read a specific page' }),
     }));
 
     const event = JSON.parse(String(stderrSpy.mock.calls[0][0]));
@@ -186,7 +179,6 @@ describe('auditLoggingInterceptor', () => {
       denyCode: 'JUSTIFICATION_REQUIRED',
       denyReason: 'A non-empty justification is required',
       input: Object.freeze({ query: 'visible text', justification: '' }),
-      effectiveInput: Object.freeze({ query: 'visible text', justification: '' }),
     }));
 
     const event = JSON.parse(String(stderrSpy.mock.calls[0][0]));

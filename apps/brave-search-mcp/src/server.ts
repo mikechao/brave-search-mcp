@@ -8,7 +8,6 @@ import { BraveSearch } from 'brave-search';
 import packageJson from '../package.json' with { type: 'json' };
 import { createDefaultFeatureConfig } from './config-loader.js';
 import { logMcpMessage, withMcpLogger } from './mcp-logging.js';
-import { loadPolicyRulesSync } from './policy-loader.js';
 import { registerUiSearchTools } from './server-ui.js';
 import { AuditLoggingInterceptor } from './tools/AuditLoggingInterceptor.js';
 import { BraveImageSearchTool } from './tools/BraveImageSearchTool.js';
@@ -17,7 +16,6 @@ import { BraveLocalSearchTool } from './tools/BraveLocalSearchTool.js';
 import { BraveNewsSearchTool } from './tools/BraveNewsSearchTool.js';
 import { BraveVideoSearchTool } from './tools/BraveVideoSearchTool.js';
 import { BraveWebSearchTool } from './tools/BraveWebSearchTool.js';
-import { QueryPolicyInterceptor } from './tools/QueryPolicyInterceptor.js';
 import { buildToolErrorResult, executeTool } from './tools/tool-helpers.js';
 import { UsageGuardrailInterceptor } from './tools/UsageGuardrailInterceptor.js';
 
@@ -113,20 +111,8 @@ export class BraveMcpServer {
   }
 
   private buildInterceptors(): readonly ToolInterceptor[] {
-    // Interceptor order matters: policy → guardrail → audit.
-    // - Policy runs first so denied queries never consume quota.
-    // - Guardrail runs second so rate-limited requests are still audited.
-    // - Audit runs last and is the only interceptor with a before() justification gate;
-    //   a request blocked earlier in the chain skips that gate. This means policy-denied
-    //   requests do not require a justification — intentional, since they are already
-    //   rejected on stronger grounds.
+    // Check request limits before justification. The audit hook still records rate-limited calls.
     const interceptors: ToolInterceptor[] = [];
-    const policyFile = this.featureConfig.policy.file;
-    if (policyFile) {
-      const rules = loadPolicyRulesSync(policyFile);
-      const redactMode = this.featureConfig.policy.redact;
-      interceptors.push(new QueryPolicyInterceptor(rules, redactMode));
-    }
     const requestLimit = this.featureConfig.guardrail.requestLimit;
     if (requestLimit !== undefined) {
       interceptors.push(new UsageGuardrailInterceptor({

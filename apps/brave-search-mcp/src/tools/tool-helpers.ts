@@ -130,8 +130,6 @@ export interface ToolAfterInterceptorContext<TInput extends Record<string, unkno
   extends ToolInterceptorContext<TInput> {
   outcome: ToolExecutionOutcome;
   endedAtMs: number;
-  effectiveInput: Readonly<Record<string, unknown>>;
-  wasRedacted: boolean;
   denyCode?: string;
   denyReason?: string;
   errorMessage?: string;
@@ -141,7 +139,6 @@ export interface PreInterceptorResult {
   allow: boolean;
   reason?: string;
   code?: string;
-  redactedInput?: Readonly<Record<string, unknown>>;
 }
 
 export interface ToolInterceptor<TInput extends Record<string, unknown> = Record<string, unknown>> {
@@ -314,20 +311,17 @@ async function executeToolWithContext<TInput>({
     ...(requestContext.identity.callerId ? { callerId: requestContext.identity.callerId } : {}),
     ...(requestContext.identity.scopes?.length ? { scopes: requestContext.identity.scopes } : {}),
   };
-  let wasRedacted = false;
   let denyCode: string | undefined;
   let denyReason: string | undefined;
   let errorMessage: string | undefined;
 
-  async function runAfterHooks(outcome: ToolExecutionOutcome, effectiveInputForAfter: Readonly<Record<string, unknown>>): Promise<void> {
+  async function runAfterHooks(outcome: ToolExecutionOutcome): Promise<void> {
     if (!interceptors?.length)
       return;
     const afterContext: ToolAfterInterceptorContext = {
       ...context,
       outcome,
       endedAtMs: Date.now(),
-      effectiveInput: effectiveInputForAfter,
-      wasRedacted,
       ...(denyCode ? { denyCode } : {}),
       ...(denyReason ? { denyReason } : {}),
       ...(errorMessage ? { errorMessage } : {}),
@@ -344,17 +338,11 @@ async function executeToolWithContext<TInput>({
     }
   }
 
-  let effectiveInput: TInput = input;
-  // beforeContext accumulates redactions so each successive before() hook sees
-  // the output of prior redactions. context (used by after() hooks) is never
-  // mutated so audit interceptors always see the original input.
-  let beforeContext: ToolInterceptorContext = context;
-
   try {
     // Run before() hooks in order; short-circuit on first deny
     for (const interceptor of interceptors ?? []) {
       if (interceptor.before) {
-        const result = await interceptor.before(beforeContext);
+        const result = await interceptor.before(context);
         if (result && result.allow === false) {
           denyCode = result.code;
           denyReason = result.reason ?? 'request denied';
@@ -362,25 +350,20 @@ async function executeToolWithContext<TInput>({
           const denyResult = buildErrorResult
             ? buildErrorResult(input, denyError)
             : buildDefaultErrorResult(toolName, denyError);
-          await runAfterHooks('denied', beforeContext.input);
+          await runAfterHooks('denied');
           return denyResult;
-        }
-        if (result?.redactedInput) {
-          effectiveInput = { ...result.redactedInput } as TInput;
-          wasRedacted = true;
-          beforeContext = { ...context, input: Object.freeze({ ...result.redactedInput }) };
         }
       }
     }
 
-    const toolResult = await executeCore(effectiveInput);
-    await runAfterHooks('success', beforeContext.input);
+    const toolResult = await executeCore(input);
+    await runAfterHooks('success');
     return toolResult;
   }
   catch (error) {
     console.error(`Error executing ${toolName}:`, error);
     errorMessage = getErrorMessage(error);
-    await runAfterHooks('error', beforeContext.input);
+    await runAfterHooks('error');
     return buildErrorResult
       ? buildErrorResult(input, error)
       : buildDefaultErrorResult(toolName, error);

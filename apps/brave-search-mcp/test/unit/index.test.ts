@@ -31,7 +31,6 @@ function createFeatureConfig() {
   return {
     auth: {},
     audit: { enabled: false, logRaw: false },
-    policy: { redact: false },
     guardrail: { windowSeconds: 0, cooldownSeconds: 0, requireJustification: false },
     server: {},
   };
@@ -230,7 +229,7 @@ describe('index entrypoint', () => {
       capturedCreateServer = createServer;
       return Promise.resolve();
     });
-    const startupError = new Error('Policy file error: could not read "/bad/path.json": ENOENT');
+    const startupError = new Error('Could not initialize the Brave Search client');
     // eslint-disable-next-line prefer-arrow-callback
     mockState.braveMcpServerMock.mockImplementation(function () {
       throw startupError;
