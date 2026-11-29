@@ -4,7 +4,7 @@ import process from 'node:process';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
-import { OAUTH_FIXTURE_AUDIENCE, OAUTH_FIXTURE_ISSUER, OAUTH_FIXTURE_JWKS_PATH, startOAuthProviderStub } from '../helpers/oauth-fixtures.js';
+import { OAUTH_FIXTURE_AUDIENCE, OAUTH_FIXTURE_ISSUER, OAUTH_FIXTURE_JWKS_PATH, OAUTH_FIXTURE_RESOURCE_URL, startOAuthProviderStub } from '../helpers/oauth-fixtures.js';
 import { connectStdio } from '../helpers/v2-stdio-client.js';
 
 const run = promisify(execFile);
@@ -41,14 +41,28 @@ it('exits before listening when HTTP auth is required without a configured mecha
 
 it.each([
   {
-    problem: 'OAuth has no expected audience',
+    problem: 'OAuth has no public resource URL or audience',
     env: { BRAVE_MCP_OAUTH_ISSUER: OAUTH_FIXTURE_ISSUER },
     error: 'BRAVE_MCP_OAUTH_AUDIENCE',
+  },
+  {
+    problem: 'OAuth has only an opaque audience and no public resource URL',
+    env: { BRAVE_MCP_OAUTH_ISSUER: OAUTH_FIXTURE_ISSUER, BRAVE_MCP_OAUTH_AUDIENCE: OAUTH_FIXTURE_AUDIENCE },
+    error: 'OAuth requires the public HTTPS /mcp URL',
   },
   {
     problem: 'JWT auth has no expected audience',
     env: { BRAVE_MCP_JWKS_URI: OAUTH_FIXTURE_ISSUER + OAUTH_FIXTURE_JWKS_PATH },
     error: 'BRAVE_MCP_AUTH_AUDIENCE is required',
+  },
+  {
+    problem: 'JWT clock skew is malformed',
+    env: {
+      BRAVE_MCP_JWKS_URI: OAUTH_FIXTURE_ISSUER + OAUTH_FIXTURE_JWKS_PATH,
+      BRAVE_MCP_AUTH_AUDIENCE: OAUTH_FIXTURE_AUDIENCE,
+      BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS: '-1',
+    },
+    error: 'BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS must be a non-negative safe integer',
   },
   {
     problem: 'a request cap is configured',
@@ -138,6 +152,7 @@ it('starts with OAuth when a lower-priority static key is invalid', async () => 
         BRAVE_MCP_HTTP_API_KEY: key,
         BRAVE_MCP_OAUTH_ISSUER: provider.issuer,
         BRAVE_MCP_OAUTH_AUDIENCE: OAUTH_FIXTURE_AUDIENCE,
+        BRAVE_MCP_OAUTH_RESOURCE_URL: OAUTH_FIXTURE_RESOURCE_URL,
         HOST: '127.0.0.1',
         PORT: '0',
       },

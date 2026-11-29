@@ -12,6 +12,7 @@ import {
   OAUTH_FIXTURE_INTROSPECTION_ENDPOINT,
   OAUTH_FIXTURE_ISSUER,
   OAUTH_FIXTURE_JWKS_URI,
+  OAUTH_FIXTURE_RESOURCE_URL,
   OAUTH_FIXTURE_SUBJECT,
 } from '../helpers/oauth-fixtures.js';
 
@@ -334,8 +335,22 @@ describe('server-utils', () => {
     expect(denied.status).toBe(403);
     expect(await denied.json()).toEqual({ error: 'Forbidden: invalid Host header' });
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
-    const allowed = await fetchHttp(createMcpRequest({ Host: 'localhost:3001', Origin: 'https://browser.example.com' }));
+    const allowed = await fetchHttp(createMcpRequest({ Host: 'localhost:3001' }));
     expect(allowed.status).toBe(200);
+  });
+
+  it('requires an explicit browser origin allowlist on non-loopback bindings', async () => {
+    process.env.HOST = '0.0.0.0';
+    vi.spyOn(process, 'on').mockReturnValue(process);
+    await startStreamableHttpServer(() => createServerLike() as never, { allowedHosts: ['localhost'] });
+
+    const headers = { Host: 'localhost:3001', Origin: 'https://browser.example.com' };
+    const request = createMcpRequest(headers);
+    expect((await fetchHttp(request)).status).toBe(403);
+    expect((await fetchHttp(new Request(request.url, { method: 'OPTIONS', headers }))).status).toBe(403);
+    expect(mockState.httpFetchMock).not.toHaveBeenCalled();
+
+    expect((await fetchHttp(createMcpRequest({ Host: 'localhost:3001' }))).status).toBe(200);
   });
 
   it('validates Origin on loopback bindings before dispatching MCP requests', async () => {
@@ -398,6 +413,7 @@ describe('server-utils', () => {
         oauth: {
           issuer: OAUTH_FIXTURE_ISSUER,
           audience: OAUTH_FIXTURE_AUDIENCE,
+          resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
           verifyStrategy: 'jwks',
         },
       },
@@ -409,9 +425,8 @@ describe('server-utils', () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
-      resource: 'http://localhost:3001/mcp',
+      resource: OAUTH_FIXTURE_RESOURCE_URL,
       authorization_servers: [OAUTH_FIXTURE_ISSUER],
-      bearer_methods_supported: ['header'],
     });
   });
 
@@ -426,6 +441,7 @@ describe('server-utils', () => {
         oauth: {
           issuer: OAUTH_FIXTURE_ISSUER,
           audience: OAUTH_FIXTURE_AUDIENCE,
+          resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
           verifyStrategy: 'jwks',
         },
       },
@@ -435,7 +451,7 @@ describe('server-utils', () => {
 
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toContain(
-      `resource_metadata="http://localhost:3001${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}"`,
+      `resource_metadata="${new URL(`${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}/mcp`, OAUTH_FIXTURE_RESOURCE_URL).href}"`,
     );
     expect(createServer).not.toHaveBeenCalled();
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
@@ -453,7 +469,7 @@ describe('server-utils', () => {
           audience: JWT_FIXTURE_AUDIENCE,
         },
       },
-    })).rejects.toThrow('JWT auth startup error: could not fetch JWKS from http://127.0.0.1:4010/.well-known/jwks.json: connect ECONNREFUSED 127.0.0.1:4010');
+    })).rejects.toThrow('JWT auth startup error: could not fetch JWKS from http://127.0.0.1:4010/.well-known/jwks.json');
 
     expect(mockState.serveMock).not.toHaveBeenCalled();
     expect(createServer).not.toHaveBeenCalled();
@@ -477,7 +493,7 @@ describe('server-utils', () => {
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
   });
 
-  it('propagates hashed caller identity for authenticated HTTP requests', async () => {
+  it('propagates a nonsecret caller label for static bearer authentication', async () => {
     let seenRequestContext = getRequestContext();
     const server = createServerLike();
     const createServer = vi.fn(() => {
@@ -497,14 +513,14 @@ describe('server-utils', () => {
       identity: {
         transport: 'http',
         authSource: 'http-api-key',
-        callerId: 'ed9b6e4af4a465ee9ca2baab14bc5f6702227e46cb529978bebf9b81239c8e3c',
+        callerId: 'http-api-key',
       },
       requestId: expect.any(String),
     });
     expect(mockState.httpFetchMock).toHaveBeenCalledExactlyOnceWith(request, {
       authInfo: {
         token: 'test-http-key',
-        clientId: 'ed9b6e4af4a465ee9ca2baab14bc5f6702227e46cb529978bebf9b81239c8e3c',
+        clientId: 'http-api-key',
         scopes: [],
         expiresAt: Number.MAX_SAFE_INTEGER,
       },
@@ -561,6 +577,7 @@ describe('server-utils', () => {
         oauth: {
           issuer: OAUTH_FIXTURE_ISSUER,
           audience: OAUTH_FIXTURE_AUDIENCE,
+          resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
           verifyStrategy: 'jwks',
         },
       },
@@ -595,6 +612,7 @@ describe('server-utils', () => {
         oauth: {
           issuer: OAUTH_FIXTURE_ISSUER,
           audience: OAUTH_FIXTURE_AUDIENCE,
+          resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
           verifyStrategy: 'jwks',
         },
       },
@@ -604,7 +622,7 @@ describe('server-utils', () => {
 
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toContain(
-      `resource_metadata="http://localhost:3001${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}"`,
+      `resource_metadata="${new URL(`${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}/mcp`, OAUTH_FIXTURE_RESOURCE_URL).href}"`,
     );
     expect(createServer).not.toHaveBeenCalled();
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
@@ -683,6 +701,7 @@ describe('server-utils', () => {
         oauth: {
           issuer: OAUTH_FIXTURE_ISSUER,
           audience: OAUTH_FIXTURE_AUDIENCE,
+          resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
           clientId: 'client-123',
           clientSecret: 'secret-abc',
           verifyStrategy: 'introspect',
@@ -709,6 +728,7 @@ describe('server-utils', () => {
         oauth: {
           issuer: OAUTH_FIXTURE_ISSUER,
           audience: OAUTH_FIXTURE_AUDIENCE,
+          resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
           verifyStrategy: 'jwks',
         },
       },

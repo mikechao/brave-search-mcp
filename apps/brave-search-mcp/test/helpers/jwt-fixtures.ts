@@ -16,11 +16,13 @@ let signingKeyPromise: Promise<JwtFixtureSigningKey> | undefined;
 interface CreateJwtFixtureTokenOptions {
   subject?: string | null;
   audience?: string | string[];
+  cnf?: Record<string, string>;
   issuer?: string;
   issuedAt?: number;
   expiresAt?: number;
   omitKeyId?: boolean;
   scope?: string | string[];
+  typ?: string;
 }
 
 export async function createJwtFixtureToken(options: CreateJwtFixtureTokenOptions = {}): Promise<string> {
@@ -33,11 +35,12 @@ export async function createJwtFixtureToken(options: CreateJwtFixtureTokenOption
 
   const jwtPayload = {
     ...(subject ? { sub: subject } : {}),
+    ...(options.cnf ? { cnf: options.cnf } : {}),
     ...(scope !== undefined ? { scope } : {}),
   };
 
   const jwt = new SignJWT(jwtPayload)
-    .setProtectedHeader({ alg: 'RS256', ...(options.omitKeyId ? {} : { kid: 'test-rs256-key' }) })
+    .setProtectedHeader({ alg: 'RS256', ...(options.omitKeyId ? {} : { kid: 'test-rs256-key' }), ...(options.typ ? { typ: options.typ } : {}) })
     .setIssuedAt(issuedAt)
     .setExpirationTime(expiresAt);
 

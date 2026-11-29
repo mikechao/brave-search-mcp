@@ -80,10 +80,14 @@ export function resolveRuntimeConfig(env: NodeJS.ProcessEnv, isHttp: boolean = t
       cooldownSeconds: parseEnvNonNegativeIntegerOrZero(env.BRAVE_MCP_COOLDOWN_SECONDS),
       requireJustification: parseEnvBoolean(env.BRAVE_MCP_REQUIRE_JUSTIFICATION),
     },
-    server: {
-      allowedHosts: parseEnvHostnameList(env.ALLOWED_HOSTS),
-      allowedOrigins: env.ALLOWED_ORIGINS?.trim() === '[]' ? [] : parseEnvHostnameList(env.ALLOWED_ORIGINS),
-    },
+    server: resolveHttpServerConfig(env),
+  };
+}
+
+export function resolveHttpServerConfig(env: NodeJS.ProcessEnv): ServerFeatureConfig {
+  return {
+    allowedHosts: parseEnvHostnameList(env.ALLOWED_HOSTS),
+    allowedOrigins: env.ALLOWED_ORIGINS?.trim() === '[]' ? [] : parseEnvHostnameList(env.ALLOWED_ORIGINS),
   };
 }
 
@@ -95,11 +99,8 @@ export function validateTransportGuardrailConfig(guardrail: GuardrailConfigResol
 function buildHttpAuthConfigFromEnv(env: NodeJS.ProcessEnv): AuthConfig {
   const auth: AuthConfig = {};
   const httpApiKey = env.BRAVE_MCP_HTTP_API_KEY;
-  const requireAuth = parseOptionalEnvBoolean(env.BRAVE_MCP_REQUIRE_AUTH);
-  const jwksUri = normalizeOptionalString(env.BRAVE_MCP_JWKS_URI);
-  const jwtAudience = normalizeOptionalString(env.BRAVE_MCP_AUTH_AUDIENCE);
-  const clockSkewSeconds = parseEnvJwtClockSkewSeconds(env.BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS);
-  const oauthIssuer = normalizeOptionalString(env.BRAVE_MCP_OAUTH_ISSUER);
+  const requireAuth = parseRequireAuth(env.BRAVE_MCP_REQUIRE_AUTH);
+  const oauthIssuer = validateOptionalString(env.BRAVE_MCP_OAUTH_ISSUER, 'BRAVE_MCP_OAUTH_ISSUER');
   const oauthAudience = normalizeOptionalString(env.BRAVE_MCP_OAUTH_AUDIENCE);
   const oauthClientId = env.BRAVE_MCP_OAUTH_CLIENT_ID || undefined;
   const oauthClientSecret = env.BRAVE_MCP_OAUTH_CLIENT_SECRET || undefined;
@@ -113,15 +114,6 @@ function buildHttpAuthConfigFromEnv(env: NodeJS.ProcessEnv): AuthConfig {
     auth.httpApiKey = httpApiKey;
   if (requireAuth !== undefined)
     auth.requireAuth = requireAuth;
-  if (jwksUri || jwtAudience || clockSkewSeconds !== undefined) {
-    if (!jwksUri)
-      throw new Error('Config error: auth.jwt.jwksUri is required when JWT auth env vars are set');
-    auth.jwt = {
-      jwksUri,
-      audience: jwtAudience,
-      clockSkewSeconds,
-    };
-  }
   if (oauthIssuer || oauthAudience || oauthClientId || oauthClientSecret || oauthVerifyStrategy || oauthResourceUrl || oauthRequiredScopes) {
     if (!oauthIssuer)
       throw new Error('Config error: auth.oauth.issuer is required when OAuth env vars are set');
@@ -135,8 +127,24 @@ function buildHttpAuthConfigFromEnv(env: NodeJS.ProcessEnv): AuthConfig {
       requiredScopes: oauthRequiredScopes,
     };
   }
+  else if (hasJwtAuthEnv(env)) {
+    const jwksUri = validateOptionalString(env.BRAVE_MCP_JWKS_URI, 'BRAVE_MCP_JWKS_URI');
+    if (!jwksUri)
+      throw new Error('Config error: auth.jwt.jwksUri is required when JWT auth env vars are set');
+    auth.jwt = {
+      jwksUri,
+      audience: normalizeOptionalString(env.BRAVE_MCP_AUTH_AUDIENCE),
+      clockSkewSeconds: parseEnvJwtClockSkewSeconds(env.BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS),
+    };
+  }
 
   return auth;
+}
+
+export function hasJwtAuthEnv(env: NodeJS.ProcessEnv): boolean {
+  return env.BRAVE_MCP_JWKS_URI !== undefined
+    || env.BRAVE_MCP_AUTH_AUDIENCE !== undefined
+    || env.BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS !== undefined;
 }
 
 function validateResolvedAuthConfig(auth: AuthConfig): AuthConfig {
@@ -178,10 +186,13 @@ function parseEnvBoolean(value: string | undefined): boolean {
   return value?.toLowerCase() === 'true';
 }
 
-function parseOptionalEnvBoolean(value: string | undefined): boolean | undefined {
+function parseRequireAuth(value: string | undefined): boolean | undefined {
   if (value === undefined)
     return undefined;
-  return parseEnvBoolean(value);
+  const normalized = value.trim().toLowerCase();
+  if (normalized !== 'true' && normalized !== 'false')
+    throw new Error('Config error: BRAVE_MCP_REQUIRE_AUTH must be true or false');
+  return normalized === 'true';
 }
 
 function parseEnvPositiveInteger(value: string | undefined): number | undefined {
@@ -198,10 +209,10 @@ function parseEnvNonNegativeIntegerOrZero(value: string | undefined): number {
 }
 
 function parseEnvJwtClockSkewSeconds(value: string | undefined): number | undefined {
-  if (!value || !/^\d+$/.test(value))
+  if (value === undefined)
     return undefined;
   const seconds = Number(value);
-  if (!Number.isSafeInteger(seconds))
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(seconds))
     throw new Error('Config error: BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS must be a non-negative safe integer');
   return seconds;
 }

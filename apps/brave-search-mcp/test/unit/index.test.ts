@@ -190,11 +190,11 @@ describe('index entrypoint', () => {
   it('warns in http mode when OAuth takes precedence over JWT and static API key auth', async () => {
     const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     process.argv = ['node', 'index.js', '--http'];
+    vi.stubEnv('BRAVE_MCP_AUTH_AUDIENCE', 'old-jwt-audience');
     mockState.resolveRuntimeConfigMock.mockReturnValue({
       ...createFeatureConfig(),
       auth: {
         httpApiKey: 'legacy-api-key',
-        jwt: { jwksUri: 'https://idp.example.com/.well-known/jwks.json' },
         oauth: { issuer: 'https://idp.example.com', verifyStrategy: 'jwks' },
       },
     });

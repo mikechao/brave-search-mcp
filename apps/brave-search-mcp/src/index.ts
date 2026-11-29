@@ -43,7 +43,7 @@ async function main(): Promise<void> {
   }
 
   if (isHttp)
-    validateHttpAuthConfig(featureConfig.auth, message => console.warn(message));
+    validateHttpAuthConfig(featureConfig.auth, process.env, message => console.warn(message));
   else
     warnIgnoredHttpAuthEnv(process.env, message => console.warn(message));
   validateTransportGuardrailConfig(featureConfig.guardrail, isHttp);

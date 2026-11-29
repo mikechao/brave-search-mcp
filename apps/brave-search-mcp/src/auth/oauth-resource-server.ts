@@ -12,37 +12,31 @@ type OAuthVerifyStrategy = NonNullable<OAuthAuthConfig['verifyStrategy']>;
 interface AuthorizationServerMetadata {
   issuer?: string;
   introspection_endpoint?: string;
-  introspection_endpoint_auth_methods_supported?: string[];
+  introspection_endpoint_auth_methods_supported?: unknown;
   jwks_uri?: string;
 }
 
 interface IntrospectionResponseShape {
   active?: boolean;
   aud?: string | string[];
+  client_id?: string;
+  cnf?: unknown;
   exp?: number;
   iss?: string;
   nbf?: number;
   scope?: string | string[];
   sub?: string;
-  token_type?: string;
-}
-
-export interface OAuthProtectedResourceMetadata {
-  authorization_servers: string[];
-  bearer_methods_supported: string[];
-  resource: string;
-  scopes_supported?: string[];
+  token_type?: unknown;
 }
 
 export const OAUTH_PROTECTED_RESOURCE_METADATA_PATH = '/.well-known/oauth-protected-resource';
 
 export async function createOAuthAuthentication(oauthConfig: OAuthAuthConfig) {
   const settings = resolveOAuthResourceSettings(oauthConfig);
-  const strictIssuer = !!(settings.resourceUrl || settings.requiredScopes);
   const verifier = await withAuthProviderDeadline(async (signal) => {
-    const metadata = await loadAuthorizationServerMetadata(oauthConfig.issuer, strictIssuer, signal);
+    const metadata = await loadAuthorizationServerMetadata(oauthConfig.issuer, signal);
     return oauthConfig.verifyStrategy === 'introspect'
-      ? createIntrospectionTokenVerifier(oauthConfig, metadata, settings, strictIssuer)
+      ? createIntrospectionTokenVerifier(oauthConfig, metadata, settings)
       : createOAuthJwksTokenVerifier(oauthConfig.issuer, metadata, settings, signal);
   });
 
@@ -53,23 +47,6 @@ export async function createOAuthAuthentication(oauthConfig: OAuthAuthConfig) {
     expectedResource: settings.expectedResource,
     requiredScopes: settings.requiredScopes,
   };
-}
-
-export function buildOAuthProtectedResourceMetadata(
-  requestUrl: string,
-  oauthConfig: OAuthAuthConfig,
-  requiredScopes?: string[],
-): OAuthProtectedResourceMetadata {
-  return {
-    resource: new URL('/mcp', requestUrl).toString(),
-    authorization_servers: [oauthConfig.issuer],
-    bearer_methods_supported: ['header'],
-    ...(requiredScopes ? { scopes_supported: requiredScopes } : {}),
-  };
-}
-
-export function getOAuthProtectedResourceMetadataUrl(requestUrl: string): string {
-  return new URL(OAUTH_PROTECTED_RESOURCE_METADATA_PATH, requestUrl).toString();
 }
 
 async function createOAuthJwksTokenVerifier(
@@ -90,6 +67,7 @@ async function createOAuthJwksTokenVerifier(
   return createJwksTokenVerifier(jwksUrl, keys, DEFAULT_CLOCK_SKEW_SECONDS, {
     audience: settings.audience,
     issuer,
+    typ: 'at+jwt',
   }, settings.expectedResource);
 }
 
@@ -97,7 +75,6 @@ function createIntrospectionTokenVerifier(
   oauthConfig: OAuthAuthConfig,
   metadata: AuthorizationServerMetadata,
   settings: OAuthResourceSettings,
-  strictIssuer: boolean,
 ): OAuthTokenVerifier {
   const introspectionEndpoint = metadata.introspection_endpoint;
   if (!introspectionEndpoint) {
@@ -154,16 +131,20 @@ function createIntrospectionTokenVerifier(
       });
       if (!isIntrospectionResponse(parsed) || typeof parsed.active !== 'boolean')
         throw new TypeError('Invalid introspection response');
-      if (!parsed.active)
+      if (!parsed.active || 'cnf' in parsed)
         throw invalidBearerToken();
       if (('exp' in parsed && !Number.isFinite(parsed.exp)) || ('nbf' in parsed && !Number.isFinite(parsed.nbf)))
         throw new TypeError('Invalid introspection time claim');
-      if (parsed.token_type && parsed.token_type.toLowerCase() !== 'bearer')
-        throw invalidBearerToken();
-      if (strictIssuer && parsed.iss !== undefined && parsed.iss !== oauthConfig.issuer)
+      if (parsed.token_type !== undefined) {
+        if (!isTokenType(parsed.token_type))
+          throw new TypeError('Invalid introspection token type');
+        if (parsed.token_type.toLowerCase() !== 'bearer')
+          throw invalidBearerToken();
+      }
+      if (parsed.iss !== undefined && parsed.iss !== oauthConfig.issuer)
         throw invalidBearerToken();
       const audience = findAudience(parsed.aud, settings.audience);
-      if (typeof parsed.sub !== 'string' || !parsed.sub || !audience)
+      if (!audience || (parsed.sub !== undefined && (typeof parsed.sub !== 'string' || !parsed.sub)))
         throw invalidBearerToken();
 
       // Introspection accepts equality at the last whole second within tolerance.
@@ -174,9 +155,10 @@ function createIntrospectionTokenVerifier(
       if (now >= expiresAt || (parsed.nbf !== undefined && parsed.nbf > now + DEFAULT_CLOCK_SKEW_SECONDS))
         throw invalidBearerToken();
 
+      const tokenClientId = typeof parsed.client_id === 'string' && parsed.client_id ? parsed.client_id : 'oauth-introspection';
       return {
         token,
-        clientId: parsed.sub,
+        clientId: parsed.sub ?? tokenClientId,
         scopes: normalizeScopes(parsed.scope),
         expiresAt,
         ...(settings.expectedResource ? { resource: new URL(audience) } : {}),
@@ -185,28 +167,35 @@ function createIntrospectionTokenVerifier(
   };
 }
 
+function isTokenType(value: unknown): value is string {
+  // RFC 6749 allows a registered type name or a vendor-specific absolute URI.
+  return typeof value === 'string' && value.length > 0 && (
+    !/[^\w.-]/.test(value)
+    || (!/[^\w:/?#[\]@!$&'()*+,;=.~%-]|%(?![\da-f]{2})/i.test(value) && URL.canParse(value))
+  );
+}
+
 function formEncode(value: string): string {
   // Serialize as a form value and drop the leading "=" from the empty key.
   return new URLSearchParams([['', value]]).toString().slice(1);
 }
 
-async function loadAuthorizationServerMetadata(issuer: string, strictIssuer: boolean, signal: AbortSignal): Promise<AuthorizationServerMetadata> {
+async function loadAuthorizationServerMetadata(issuer: string, signal: AbortSignal): Promise<AuthorizationServerMetadata> {
+  const { origin, pathname } = new URL(issuer);
+  const issuerPath = pathname.replace(/\/$/, '');
   const discoveryUrls = [
-    buildIssuerWellKnownUrl(issuer, 'oauth-authorization-server'),
-    buildIssuerWellKnownUrl(issuer, 'openid-configuration'),
+    `${origin}/.well-known/oauth-authorization-server${issuerPath}`,
+    `${origin}/.well-known/openid-configuration${issuerPath}`,
   ];
+  if (issuerPath)
+    discoveryUrls.push(`${origin}${issuerPath}/.well-known/openid-configuration`);
   const errors: string[] = [];
 
   for (const discoveryUrl of discoveryUrls) {
     try {
       const metadata = await fetchAuthorizationServerMetadata(discoveryUrl, signal);
-      if (strictIssuer && metadata.issuer !== issuer)
+      if (metadata.issuer !== issuer)
         throw new Error('authorization server metadata must identify the configured issuer');
-      if (metadata.issuer && normalizeIssuerUrl(metadata.issuer) !== normalizeIssuerUrl(issuer)) {
-        throw new Error(
-          `issuer mismatch: expected ${normalizeIssuerUrl(issuer)}, got ${normalizeIssuerUrl(metadata.issuer)}`,
-        );
-      }
       return metadata;
     }
     catch (error) {
@@ -237,8 +226,8 @@ async function fetchAuthorizationServerMetadata(discoveryUrl: string, signal: Ab
   try {
     parsed = await response.json();
   }
-  catch (error) {
-    throw new Error(`could not parse metadata: ${formatError(error)}`);
+  catch {
+    throw new Error('could not parse metadata as JSON');
   }
 
   if (!isAuthorizationServerMetadata(parsed))
@@ -247,32 +236,21 @@ async function fetchAuthorizationServerMetadata(discoveryUrl: string, signal: Ab
   return parsed;
 }
 
-function buildIssuerWellKnownUrl(issuer: string, documentName: string): string {
-  const issuerUrl = new URL(issuer);
-  const issuerPath = issuerUrl.pathname === '/'
-    ? ''
-    : issuerUrl.pathname.replace(/\/$/, '');
-
-  issuerUrl.pathname = documentName === 'openid-configuration'
-    ? `${issuerPath}/.well-known/${documentName}`
-    : `/.well-known/${documentName}${issuerPath}`;
-  issuerUrl.search = '';
-  issuerUrl.hash = '';
-  return issuerUrl.toString();
-}
-
 function selectIntrospectionAuthMethod(
-  authMethodsSupported: string[] | undefined,
+  authMethodsSupported: unknown,
 ): 'client_secret_basic' | 'client_secret_post' {
-  if (!authMethodsSupported || authMethodsSupported.length === 0)
+  if (authMethodsSupported === undefined)
     return 'client_secret_basic';
+  if (!Array.isArray(authMethodsSupported) || !authMethodsSupported.every(method => typeof method === 'string' && method.trim())) {
+    throw new Error('OAuth auth startup error: introspection_endpoint_auth_methods_supported must be an array of non-empty strings');
+  }
   if (authMethodsSupported.includes('client_secret_basic'))
     return 'client_secret_basic';
   if (authMethodsSupported.includes('client_secret_post'))
     return 'client_secret_post';
 
   throw new Error(
-    `OAuth auth startup error: unsupported introspection auth methods ${JSON.stringify(authMethodsSupported)}; supported methods are "client_secret_basic" and "client_secret_post"`,
+    'OAuth auth startup error: unsupported introspection auth methods. Supported methods are "client_secret_basic" and "client_secret_post"',
   );
 }
 
@@ -282,17 +260,6 @@ function isAuthorizationServerMetadata(value: unknown): value is AuthorizationSe
 
 function isIntrospectionResponse(value: unknown): value is IntrospectionResponseShape {
   return typeof value === 'object' && value !== null;
-}
-
-function normalizeIssuerUrl(issuer: string): string {
-  const issuerUrl = new URL(issuer);
-  issuerUrl.search = '';
-  issuerUrl.hash = '';
-  issuerUrl.pathname = issuerUrl.pathname === '/'
-    ? '/'
-    : issuerUrl.pathname.replace(/\/$/, '');
-  const normalizedPath = issuerUrl.pathname === '/' ? '' : issuerUrl.pathname;
-  return `${issuerUrl.origin}${normalizedPath}`;
 }
 
 function formatError(error: unknown): string {

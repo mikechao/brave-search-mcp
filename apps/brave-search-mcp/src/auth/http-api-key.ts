@@ -18,7 +18,6 @@ export function validateHttpApiKey(apiKey: string): void {
 export function createHttpApiKeyVerifier(configuredApiKey: string): OAuthTokenVerifier {
   validateHttpApiKey(configuredApiKey);
   const configuredDigest = createHash('sha256').update(configuredApiKey).digest();
-  const clientId = configuredDigest.toString('hex');
 
   return {
     async verifyAccessToken(token) {
@@ -26,7 +25,7 @@ export function createHttpApiKeyVerifier(configuredApiKey: string): OAuthTokenVe
       if (!timingSafeEqual(presentedDigest, configuredDigest))
         throw invalidBearerToken();
 
-      return { token, clientId, scopes: [], expiresAt: NON_EXPIRING_AUTH_DEADLINE };
+      return { token, clientId: 'http-api-key', scopes: [], expiresAt: NON_EXPIRING_AUTH_DEADLINE };
     },
   };
 }

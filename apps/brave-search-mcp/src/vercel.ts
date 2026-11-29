@@ -1,8 +1,8 @@
 import process from 'node:process';
 import { OAUTH_PROTECTED_RESOURCE_METADATA_PATH } from './auth/oauth-resource-server.js';
 import { validateHttpAuthConfig } from './auth/startup-validation.js';
-import { resolveRuntimeConfig, validateTransportGuardrailConfig } from './config-loader.js';
-import { createHttpHandler } from './http-handler.js';
+import { resolveHttpServerConfig, resolveRuntimeConfig, validateTransportGuardrailConfig } from './config-loader.js';
+import { createHttpMcpApplication, withHttpRequestPolicy } from './http-handler.js';
 import { BraveMcpServer } from './server.js';
 
 async function initializeHandler() {
@@ -12,17 +12,28 @@ async function initializeHandler() {
 
   const featureConfig = resolveRuntimeConfig(process.env);
   const auth = { ...featureConfig.auth, requireAuth: true };
-  validateHttpAuthConfig(auth, message => console.warn(message));
+  validateHttpAuthConfig(auth, process.env, message => console.warn(message));
   validateTransportGuardrailConfig(featureConfig.guardrail, true);
 
   const isUI = process.env.BRAVE_MCP_UI === 'true';
-  return createHttpHandler(
+  return createHttpMcpApplication(
     () => new BraveMcpServer(apiKey, isUI, undefined, featureConfig).serverInstance,
-    { ...featureConfig.server, auth },
+    auth,
   );
 }
 
 let initialization: Promise<Awaited<ReturnType<typeof initializeHandler>> | undefined> | undefined;
+
+const handlePublicRequest = withHttpRequestPolicy(async (request) => {
+  initialization ??= initializeHandler().catch((error: unknown) => {
+    initialization = undefined;
+    console.error('MCP startup error:', error);
+    return undefined;
+  });
+
+  const handler = await initialization;
+  return handler ? handler.fetch(request) : Response.json({ error: 'server_error' }, { status: 500 });
+}, resolveHttpServerConfig(process.env));
 
 export default {
   async fetch(request: Request): Promise<Response> {
@@ -37,16 +48,6 @@ export default {
       request = new Request(url, request);
     }
 
-    initialization ??= initializeHandler().catch((error: unknown) => {
-      initialization = undefined;
-      console.error('MCP startup error:', error);
-      return undefined;
-    });
-
-    const handler = await initialization;
-    if (!handler)
-      return Response.json({ error: 'server_error' }, { status: 500 });
-
-    return handler.fetch(request);
+    return handlePublicRequest(request);
   },
 };

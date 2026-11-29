@@ -8,6 +8,7 @@ export const OAUTH_FIXTURE_HOST = '127.0.0.1';
 export const OAUTH_FIXTURE_PORT = 4020;
 export const OAUTH_FIXTURE_ISSUER = `http://${OAUTH_FIXTURE_HOST}:${OAUTH_FIXTURE_PORT}`;
 export const OAUTH_FIXTURE_AUDIENCE = JWT_FIXTURE_AUDIENCE;
+export const OAUTH_FIXTURE_RESOURCE_URL = 'https://mcp.example.com/mcp';
 export const OAUTH_FIXTURE_SUBJECT = 'oauth-tenant-7';
 export const OAUTH_FIXTURE_SCOPES = ['search:read', 'tools:list'];
 export const OAUTH_FIXTURE_DISCOVERY_PATH = '/.well-known/oauth-authorization-server';
@@ -19,10 +20,12 @@ export const OAUTH_FIXTURE_INTROSPECTION_ENDPOINT = `https://idp.example.test${O
 
 interface CreateOAuthFixtureTokenOptions {
   audience?: string | string[];
+  cnf?: Record<string, string>;
   issuer?: string;
   scope?: string | string[];
   subject?: string | null;
   expiresAt?: number;
+  typ?: string;
 }
 
 interface BuildOAuthMetadataOverrides {
@@ -58,9 +61,11 @@ export async function createOAuthAccessToken(
   return createJwtFixtureToken({
     subject: options.subject === undefined ? OAUTH_FIXTURE_SUBJECT : options.subject,
     audience: options.audience ?? OAUTH_FIXTURE_AUDIENCE,
+    cnf: options.cnf,
     issuer: options.issuer ?? OAUTH_FIXTURE_ISSUER,
     scope: options.scope ?? OAUTH_FIXTURE_SCOPES.join(' '),
     expiresAt: options.expiresAt,
+    typ: options.typ ?? 'at+jwt',
   });
 }
 

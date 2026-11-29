@@ -2,9 +2,9 @@
 
 Set the Vercel project root to `apps/brave-search-mcp` and include workspace files outside the root so the build can compile the shared Brave Search SDK. Enable `ENABLE_EXPERIMENTAL_COREPACK=1` in the project to use the pnpm version pinned by the workspace. The included configuration routes `/mcp` and both OAuth protected-resource metadata paths to the Node Function. [Vercel monorepo settings](https://vercel.com/docs/monorepos) · [Vercel package managers](https://vercel.com/docs/package-managers)
 
-In the Vercel dashboard, open **Project Settings → Environment Variables**. Set `BRAVE_API_KEY` and configure an HTTP authentication mechanism, such as `BRAVE_MCP_HTTP_API_KEY` for bearer-key authentication. The Vercel function requires HTTP authentication regardless of the value of `BRAVE_MCP_REQUIRE_AUTH`. JWT auth requires `BRAVE_MCP_AUTH_AUDIENCE`. OAuth requires `BRAVE_MCP_OAUTH_AUDIENCE` or `BRAVE_MCP_OAUTH_RESOURCE_URL`. Set `BRAVE_MCP_OAUTH_RESOURCE_URL` to the public HTTPS `/mcp` URL to enable both discovery paths.
+In the Vercel dashboard, open **Project Settings → Environment Variables**. Set `BRAVE_API_KEY` and configure an HTTP authentication mechanism, such as `BRAVE_MCP_HTTP_API_KEY` for bearer-key authentication. The Vercel function requires HTTP authentication regardless of the value of `BRAVE_MCP_REQUIRE_AUTH`. JWT auth requires `BRAVE_MCP_AUTH_AUDIENCE`. For OAuth, set `BRAVE_MCP_OAUTH_RESOURCE_URL` to the public HTTPS `/mcp` URL or use the URL itself as `BRAVE_MCP_OAUTH_AUDIENCE`. If you use an opaque audience, configure the resource URL alongside it.
 
-Set `ALLOWED_HOSTS` to the hostnames clients use to reach the function and `ALLOWED_ORIGINS` if you want to restrict browser origins. Set `BRAVE_MCP_UI=true` to serve widget resources. Redeploy to apply changes to environment variables.
+Set `ALLOWED_HOSTS` to the hostnames clients use to reach the function. If browser clients connect directly to `/mcp`, list their hostnames in `ALLOWED_ORIGINS`. By default, `/mcp` rejects requests with browser origins. Set `BRAVE_MCP_UI=true` to serve widget resources. Redeploy to apply changes to environment variables.
 
 ## Verify a preview
 

@@ -160,22 +160,31 @@ describe('jwt bearer auth helper', () => {
     });
   });
 
-  it('fails startup when the JWKS endpoint is unreachable or malformed', async () => {
-    globalThis.fetch = vi.fn().mockRejectedValueOnce(new Error('connect ECONNREFUSED 127.0.0.1:4010'));
+  const jwksUriWithCredential = `${JWT_FIXTURE_JWKS_URI}?key=fixture-secret`;
+  it.each([
+    ['network failure', async () => { throw new Error(`Could not reach ${jwksUriWithCredential}`); }, `could not fetch JWKS from ${JWT_FIXTURE_JWKS_URI}`],
+    ['HTTP failure', async () => new Response(null, { status: 404 }), `JWKS endpoint ${JWT_FIXTURE_JWKS_URI} returned HTTP 404`],
+    ['invalid JSON', async () => new Response(jwksUriWithCredential), `could not parse JWKS from ${JWT_FIXTURE_JWKS_URI}`],
+    ['invalid key set', async () => Response.json({ nope: true }), `JWKS from ${JWT_FIXTURE_JWKS_URI} must be an object with a keys array of objects`],
+    ['malformed key entry', async () => Response.json({ keys: [null] }), `JWKS from ${JWT_FIXTURE_JWKS_URI} must be an object with a keys array of objects`],
+    ['missing signing key material', async () => Response.json({ keys: [{ ...jwtFixtureJwks.keys[0], n: undefined }] }), `JWKS from ${JWT_FIXTURE_JWKS_URI} must contain importable public signing keys`],
+  ] as const)('omits credentials from JWKS startup diagnostics for %s', async (_reason, fixtureFetch, expectedMessage) => {
+    globalThis.fetch = vi.fn(fixtureFetch);
 
-    await expect(createJwtTokenVerifier({
-      jwksUri: 'http://127.0.0.1:4010/.well-known/jwks.json',
-      audience: JWT_FIXTURE_AUDIENCE,
-    })).rejects.toThrow('JWT auth startup error: could not fetch JWKS from http://127.0.0.1:4010/.well-known/jwks.json: connect ECONNREFUSED 127.0.0.1:4010');
+    await expect(createJwtTokenVerifier({ jwksUri: jwksUriWithCredential, audience: JWT_FIXTURE_AUDIENCE }))
+      .rejects
+      .toHaveProperty('message', `JWT auth startup error: ${expectedMessage}`);
+    expect(globalThis.fetch).toHaveBeenCalledExactlyOnceWith(new URL(jwksUriWithCredential), { redirect: 'error', signal: expect.any(AbortSignal) });
+  });
 
-    globalThis.fetch = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ nope: true }), {
-      status: 200,
-      headers: { 'content-type': 'application/json' },
-    }));
+  it('accepts signing keys without an alg alongside encryption keys', async () => {
+    globalThis.fetch = vi.fn(async () => Response.json({ keys: [
+      { ...jwtFixtureJwks.keys[0], alg: undefined },
+      { ...jwtFixtureJwks.keys[0], alg: 'RSA-OAEP', use: 'enc', kid: 'encryption-key' },
+    ] }));
+    const verifier = await createJwtTokenVerifier({ jwksUri: JWT_FIXTURE_JWKS_URI, audience: JWT_FIXTURE_AUDIENCE });
 
-    await expect(createJwtTokenVerifier({
-      jwksUri: 'http://127.0.0.1:4010/.well-known/jwks.json',
-      audience: JWT_FIXTURE_AUDIENCE,
-    })).rejects.toThrow('JWT auth startup error: JWKS from http://127.0.0.1:4010/.well-known/jwks.json must be an object with a keys array');
+    await expect(verifier.verifyAccessToken(await createJwtFixtureToken())).resolves.toMatchObject({ clientId: JWT_FIXTURE_SUBJECT });
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
   });
 });

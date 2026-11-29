@@ -157,7 +157,7 @@ Set `BRAVE_API_KEY` for every deployment. The other requirements depend on your 
 | `HOST`            | Optional      | `0.0.0.0`                                                        | Sets the bind address for standalone HTTP.                           |
 | `PORT`            | Optional      | `3001`                                                           | Sets the listening port for standalone HTTP.                         |
 | `ALLOWED_HOSTS`   | Optional      | Loopback hostnames on loopback bindings. Any hostname otherwise. | Restricts the HTTP `Host` header to a list of hostnames.             |
-| `ALLOWED_ORIGINS` | Optional      | Loopback origins on loopback bindings. Open CORS otherwise.      | Restricts browser `Origin` headers on `/mcp` to a list of hostnames. |
+| `ALLOWED_ORIGINS` | Optional      | Loopback origins on loopback bindings only.                      | Restricts browser `Origin` headers on `/mcp` to a list of hostnames. |
 
 Use comma-separated hostnames such as `localhost,127.0.0.1,my-app.ngrok-free.app`. A configured list replaces the default. For example, `ALLOWED_ORIGINS=browser.example.com` allows a browser at `https://browser.example.com` to connect to `/mcp` on a different hostname.
 
@@ -181,6 +181,8 @@ HOST=127.0.0.1 ALLOWED_HOSTS=localhost,127.0.0.1,my-app.ngrok-free.app \
 
 Standalone HTTP accepts anonymous requests when you leave authentication unconfigured. Vercel always requires an HTTP authentication mechanism. Any configured mechanism protects `/mcp`.
 
+Set `BRAVE_MCP_REQUIRE_AUTH` to `true` or `false`, or leave it unset. Unset unused provider URLs instead of assigning empty values.
+
 | Variable                            | Required when                                   | Default if unset           | Purpose                                                                                |
 | ----------------------------------- | ----------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------- |
 | `BRAVE_MCP_REQUIRE_AUTH`            | Optional                                        | `false` on standalone HTTP | Set to `true` to require an authentication mechanism at startup.                       |
@@ -196,11 +198,13 @@ Standalone HTTP accepts anonymous requests when you leave authentication unconfi
 | `BRAVE_MCP_OAUTH_CLIENT_SECRET`     | Using introspection                             | None                       | Sets the OAuth client secret.                                                          |
 | `BRAVE_MCP_OAUTH_REQUIRED_SCOPES`   | Optional                                        | No required scopes         | Sets comma-separated scopes, such as `search:read`, that an OAuth token must include.  |
 
-OAuth on standalone HTTP and Vercel requires `BRAVE_MCP_OAUTH_AUDIENCE`, `BRAVE_MCP_OAUTH_RESOURCE_URL`, or both.
+OAuth on standalone HTTP and Vercel requires the public HTTPS `/mcp` URL. Set it in `BRAVE_MCP_OAUTH_RESOURCE_URL` or use the URL itself as `BRAVE_MCP_OAUTH_AUDIENCE`. Opaque audiences require a separate `BRAVE_MCP_OAUTH_RESOURCE_URL`.
 
-Use direct HTTPS URLs for the OAuth issuer and JWKS endpoints. Plain HTTP is allowed for loopback JWT endpoints and loopback OAuth issuers with loopback JWKS endpoints.
+Use direct HTTPS URLs for the OAuth issuer and JWKS endpoints. Set `BRAVE_MCP_OAUTH_ISSUER` to the exact `issuer` value from the provider's discovery metadata, including any trailing slash. Plain HTTP is allowed for loopback JWT endpoints and loopback OAuth issuers with loopback JWKS endpoints.
 
-Introspection requires an HTTPS endpoint from issuer metadata that accepts requests directly. Configure the OAuth client ID and secret exactly as provided by the issuer, including any spaces.
+OAuth JWKS verification requires `typ: at+jwt` or `typ: application/at+jwt` in the protected header. For providers that issue opaque or differently typed access tokens, use introspection with a provider that verifies the token is an access token. Introspection requires an HTTPS endpoint from issuer metadata that accepts requests directly. Configure the OAuth client ID and secret exactly as provided by the issuer, including any spaces.
+
+Use bearer access tokens for JWT and OAuth authentication. Tokens bound to a DPoP key or a client certificate are rejected.
 
 #### Request limits and audit logging
 
@@ -228,13 +232,13 @@ Missing or rejected credentials return HTTP `401` with an `invalid_token` JSON e
 
 ### OAuth discovery and required scopes
 
-Set `BRAVE_MCP_OAUTH_RESOURCE_URL` to the public HTTPS `/mcp` URL. The server advertises `/.well-known/oauth-protected-resource/mcp` in its challenges and serves the same document at `/.well-known/oauth-protected-resource`. Both routes report the configured public URL behind a reverse proxy. Configurations with an explicit audience and no resource URL continue to use root discovery.
-
-If a reverse proxy terminates TLS and forwards plain HTTP to the server, set `BRAVE_MCP_OAUTH_RESOURCE_URL` to the client-facing HTTPS `/mcp` URL even when an explicit audience is configured. This ensures the OAuth challenge and discovery document advertise the public HTTPS URLs.
+The server advertises `/.well-known/oauth-protected-resource/mcp` in its challenges and serves the same document at `/.well-known/oauth-protected-resource`. Both routes use the configured public HTTPS URL, including when a reverse proxy terminates TLS and forwards plain HTTP.
 
 For URL audiences, configure the identity provider to issue the public `/mcp` URL as an audience. The server uses the resource URL as the expected audience by default. An explicit URL audience must identify the same endpoint. The server accepts the configured audience and the canonical URL it publishes in discovery, including when the configured audience spells out the default HTTPS port. For an opaque audience, set `BRAVE_MCP_OAUTH_AUDIENCE` to the identifier the provider issues specifically for this server. Configure the issuer to publish OAuth discovery metadata for the same issuer URL.
 
 After the identity provider issues the scopes your clients need, set `BRAVE_MCP_OAUTH_REQUIRED_SCOPES=search:read`. The server advertises the required scopes in discovery and challenges. Valid credentials missing a required scope receive HTTP `403 insufficient_scope`. Leave the variable unset to keep scope enforcement off.
+
+Use resource permissions in `BRAVE_MCP_OAUTH_REQUIRED_SCOPES`. The server rejects `offline_access`, which clients can request from the provider for refresh tokens.
 
 ### Vercel
 

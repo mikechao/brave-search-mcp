@@ -38,8 +38,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('blocks browser origins when ALLOWED_ORIGINS is an explicit empty list', async () => {
-  vi.stubEnv('ALLOWED_ORIGINS', '[]');
+it.each([undefined, '[]'])('blocks browser origins when ALLOWED_ORIGINS is %s', async (allowedOrigins) => {
+  vi.stubEnv('ALLOWED_ORIGINS', allowedOrigins);
   vi.stubEnv('BRAVE_MCP_HTTP_API_KEY', 'fixture-http-key');
   const { default: handler } = await import('../../src/vercel.js');
   const url = 'https://mcp.example.com/mcp';
@@ -60,7 +60,7 @@ it('rejects a configured request cap on Vercel', async () => {
   const startupError = vi.spyOn(console, 'error').mockImplementation(() => {});
   const { default: handler } = await import('../../src/vercel.js');
 
-  const response = await handler.fetch(new Request('https://mcp.example.com/mcp'));
+  const response = await handler.fetch(new Request('https://mcp.example.com/mcp', { headers: { Host: 'mcp.example.com' } }));
   expect(response.status).toBe(500);
   expect(startupError).toHaveBeenCalledWith('MCP startup error:', expect.objectContaining({
     message: expect.stringContaining('BRAVE_MCP_REQUEST_LIMIT is supported only in stdio mode'),
@@ -118,13 +118,16 @@ it.each(['discovery', 'JWKS'] as const)('retries Vercel initialization after OAu
 
   const headers = { Host: 'mcp.example.com' };
   const pending = Promise.all([
-    handler.fetch(new Request(mcpUrl, { headers })),
+    handler.fetch(new Request(mcpUrl, { headers: { ...headers, Origin: 'https://browser.example.com' } })),
     handler.fetch(new Request(metadataUrl, { headers })),
   ]);
   await vi.waitFor(() => expect(requestSignal).toBeInstanceOf(AbortSignal));
   await vi.advanceTimersByTimeAsync(5_000);
 
-  expect((await pending).map(response => response.status)).toEqual([500, 500]);
+  const responses = await pending;
+  expect(responses.map(response => response.status)).toEqual([500, 500]);
+  expect(responses[0].headers.get('access-control-allow-origin')).toBe('*');
+  await expect(responses[0].json()).resolves.toEqual({ error: 'server_error' });
   expect(requestSignal?.aborted).toBe(true);
   expect(upstream).toHaveBeenCalledTimes(stalled === 'discovery' ? 1 : 2);
   const response = await handler.fetch(new Request(metadataUrl, { headers }));
@@ -150,8 +153,28 @@ it('requires auth even when disabled in config and serves canonical OAuth throug
     return handler.fetch(new Request(url, new Request(request, { headers })));
   };
 
+  const preflightHeaders = {
+    ...browserHeaders,
+    'Access-Control-Request-Method': 'POST',
+    'Access-Control-Request-Headers': 'authorization,content-type',
+  };
+  const preflight = await fetchRewritten(new Request(mcpUrl, { method: 'OPTIONS', headers: preflightHeaders }));
+  expect(preflight.status).toBe(204);
+  expect(preflight.headers.get('access-control-allow-origin')).toBe('*');
+  expect(preflight.headers.get('access-control-allow-headers')).toBe('authorization,content-type');
+  for (const headers of [
+    { ...preflightHeaders, Origin: 'https://other.example.com' },
+    { ...preflightHeaders, Host: 'other.example.com' },
+  ]) {
+    const rejected = await fetchRewritten(new Request(mcpUrl, { method: 'OPTIONS', headers }));
+    expect(rejected.status).toBe(403);
+    expect(rejected.headers.has('access-control-allow-origin')).toBe(false);
+  }
+  expect(startupError).not.toHaveBeenCalled();
+
   const failedStartup = await fetchRewritten(new Request(mcpUrl, { headers: browserHeaders }));
   expect(failedStartup.status).toBe(500);
+  expect(failedStartup.headers.get('access-control-allow-origin')).toBe('*');
   await expect(failedStartup.json()).resolves.toEqual({ error: 'server_error' });
   expect(startupError).toHaveBeenCalledWith(
     'MCP startup error:',
@@ -161,6 +184,7 @@ it('requires auth even when disabled in config and serves canonical OAuth throug
   vi.stubEnv('BRAVE_MCP_OAUTH_ISSUER', OAUTH_FIXTURE_ISSUER);
   vi.stubEnv('BRAVE_MCP_OAUTH_RESOURCE_URL', mcpUrl.href);
   vi.stubEnv('BRAVE_MCP_OAUTH_REQUIRED_SCOPES', 'search:read');
+  vi.stubEnv('BRAVE_MCP_AUTH_AUDIENCE', 'old-jwt-audience');
   const search = vi.fn(() => Response.json({ query: { original: 'fixture query' }, web: { results: [] } }));
   const upstream = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(input instanceof Request ? input.url : input);

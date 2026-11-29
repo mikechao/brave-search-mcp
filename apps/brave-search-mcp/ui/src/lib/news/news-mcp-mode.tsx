@@ -4,7 +4,7 @@
 import type { DisplayMode, ToolResult } from '../../widget-props';
 import type { NewsSearchAppProps } from './NewsSearchApp';
 import type { ContextArticle, NewsSearchData } from './types';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { TOOL_NAMES } from '#tool-catalog';
 import { useMcpApp } from '../../hooks/useMcpApp';
 import NewsSearchApp from './NewsSearchApp';
@@ -13,6 +13,13 @@ interface NewsToolInput extends Record<string, unknown> {
   query?: string;
   count?: number;
   offset?: number;
+}
+
+interface PaginationState {
+  search: { inputs: NewsToolInput | null; result: ToolResult | null };
+  page?: ToolResult;
+  isLoading?: boolean;
+  awaitingResult?: boolean;
 }
 
 const APP_INFO = { name: 'Brave News Search', version: '1.0.0' };
@@ -40,25 +47,24 @@ export default function NewsMcpAppMode() {
     sendLog,
     requestDisplayMode,
   } = useMcpApp<NewsToolInput>({ appInfo: APP_INFO, capabilities: APP_CAPABILITIES });
-  const [pagedToolResult, setPagedToolResult] = useState<ToolResult | null>(null);
-  const [pagedQuery, setPagedQuery] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [pagination, setPagination] = useState<PaginationState>(() => ({
+    search: { inputs: toolInputs, result: toolResult },
+  }));
   const [contextArticles, setContextArticles] = useState<ContextArticle[]>([]);
+  const { search } = pagination;
+  if (search.inputs !== toolInputs || search.result !== toolResult) {
+    setPagination({
+      search: { inputs: toolInputs, result: toolResult },
+      awaitingResult: search.result === toolResult,
+    });
+  }
   const currentQuery = toolInputs?.query ?? null;
   const hostData = getStructuredContent(toolResult);
-  const currentResult = useMemo(() => {
-    if (pagedToolResult && pagedQuery === currentQuery)
-      return pagedToolResult;
-
-    if (!toolResult)
-      return null;
-
-    if (currentQuery === null || hostData?.query === currentQuery)
-      return toolResult;
-
-    return null;
-  }, [currentQuery, hostData?.query, pagedQuery, pagedToolResult, toolResult]);
-  const currentData = useMemo(() => getStructuredContent(currentResult), [currentResult]);
+  const currentResult = pagination.awaitingResult
+    ? null
+    : pagination.page
+      ?? (currentQuery === null || hostData?.query === currentQuery ? toolResult : null);
+  const currentData = getStructuredContent(currentResult);
 
   const justification = toolInputs?.justification;
   const freshness = toolInputs?.freshness;
@@ -67,7 +73,7 @@ export default function NewsMcpAppMode() {
     if (!currentData)
       return;
 
-    setIsLoading(true);
+    setPagination(current => current.search === search ? { ...current, isLoading: true } : current);
     try {
       const result = await callServerTool({
         name: TOOL_NAMES.news,
@@ -79,16 +85,15 @@ export default function NewsMcpAppMode() {
           ...(typeof freshness === 'string' ? { freshness } : {}),
         },
       });
-      setPagedToolResult(result as ToolResult);
-      setPagedQuery(currentData.query);
+      setPagination(current => current.search === search ? { ...current, page: result } : current);
     }
     catch (err) {
       console.error('Failed to load page:', err);
     }
     finally {
-      setIsLoading(false);
+      setPagination(current => current.search === search ? { ...current, isLoading: false } : current);
     }
-  }, [callServerTool, currentData, freshness, justification]);
+  }, [callServerTool, currentData, freshness, justification, search]);
 
   const handleContextChange = useCallback((articles: ContextArticle[]) => {
     setContextArticles(articles);
@@ -129,7 +134,7 @@ export default function NewsMcpAppMode() {
     displayMode: hostContext?.displayMode ?? 'inline',
     requestDisplayMode,
     onLoadPage: handleLoadPage,
-    isLoading,
+    isLoading: pagination.isLoading ?? false,
     isInitialLoading: toolInputs !== null && currentResult === null,
     loadingQuery: toolInputs?.query,
     contextArticles,

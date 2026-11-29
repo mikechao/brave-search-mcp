@@ -4,10 +4,7 @@ import { OAuthErrorCode } from '@modelcontextprotocol/server';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  buildOAuthProtectedResourceMetadata,
   createOAuthAuthentication,
-  getOAuthProtectedResourceMetadataUrl,
-  OAUTH_PROTECTED_RESOURCE_METADATA_PATH,
 } from '../../src/auth/oauth-resource-server.js';
 import { resolveRuntimeConfig } from '../../src/config-loader.js';
 import { jwtFixtureJwks } from '../helpers/jwt-fixtures.js';
@@ -22,6 +19,7 @@ import {
   OAUTH_FIXTURE_JWKS_PATH,
   OAUTH_FIXTURE_JWKS_URI,
   OAUTH_FIXTURE_OIDC_DISCOVERY_PATH,
+  OAUTH_FIXTURE_RESOURCE_URL,
   OAUTH_FIXTURE_SUBJECT,
 } from '../helpers/oauth-fixtures.js';
 
@@ -40,9 +38,34 @@ describe('oauth resource server auth helper', () => {
   it('rejects a remote HTTP issuer even when OAuth has only an explicit audience', async () => {
     await expect(createOAuthAuthentication({
       issuer: 'http://idp.example.test',
-      audience: OAUTH_FIXTURE_AUDIENCE,
+      audience: OAUTH_FIXTURE_RESOURCE_URL,
     })).rejects.toThrow('auth.oauth.issuer must be an HTTPS URL');
     expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('omits malformed provider response text from discovery startup diagnostics', async () => {
+    const responseFragment = 'fixture-sensitive-response-fragment';
+    globalThis.fetch = vi.fn(async () => new Response(responseFragment));
+
+    const startup = createOAuthAuthentication({ issuer: OAUTH_FIXTURE_ISSUER, resourceUrl: OAUTH_FIXTURE_RESOURCE_URL });
+    await expect(startup).rejects.toThrow('could not parse metadata as JSON');
+    await expect(startup).rejects.toHaveProperty('message', expect.not.stringContaining(responseFragment));
+  });
+
+  it.each([undefined, `${OAUTH_FIXTURE_ISSUER}/`])('rejects OAuth discovery issuer %s with an explicit audience', async (issuer) => {
+    const discoveryUrl = OAUTH_FIXTURE_ISSUER + OAUTH_FIXTURE_DISCOVERY_PATH;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => toUrlString(input) === discoveryUrl
+      ? jsonResponse({ ...buildOAuthAuthorizationServerMetadata(), issuer })
+      : new Response(null, { status: 404 }));
+    globalThis.fetch = fetchMock;
+
+    await expect(createOAuthAuthentication({ issuer: OAUTH_FIXTURE_ISSUER, audience: OAUTH_FIXTURE_AUDIENCE, resourceUrl: OAUTH_FIXTURE_RESOURCE_URL }))
+      .rejects
+      .toThrow('authorization server metadata must identify the configured issuer');
+    expect(fetchMock.mock.calls.map(([input]) => toUrlString(input))).toEqual([
+      discoveryUrl,
+      OAUTH_FIXTURE_ISSUER + OAUTH_FIXTURE_OIDC_DISCOVERY_PATH,
+    ]);
   });
 
   it.each(['http://keys.example.test/jwks', OAUTH_FIXTURE_JWKS_URI])('rejects an HTTPS issuer that advertises JWKS at %s', async (jwksUri) => {
@@ -53,10 +76,22 @@ describe('oauth resource server auth helper', () => {
     })));
     globalThis.fetch = fetchMock;
 
-    await expect(createOAuthAuthentication({ issuer, audience: OAUTH_FIXTURE_AUDIENCE }))
+    await expect(createOAuthAuthentication({ issuer, audience: OAUTH_FIXTURE_AUDIENCE, resourceUrl: OAUTH_FIXTURE_RESOURCE_URL }))
       .rejects
       .toThrow('jwks_uri must be an HTTPS URL');
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(issuer + OAUTH_FIXTURE_DISCOVERY_PATH, { redirect: 'error', signal: expect.any(AbortSignal) });
+  });
+
+  it('rejects malformed signing material from an OAuth discovery JWKS during startup', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(buildOAuthAuthorizationServerMetadata()))
+      .mockResolvedValueOnce(jsonResponse({ keys: [{ ...jwtFixtureJwks.keys[0], n: undefined }] }));
+    globalThis.fetch = fetchMock;
+
+    await expect(createOAuthAuthentication({ issuer: OAUTH_FIXTURE_ISSUER, resourceUrl: OAUTH_FIXTURE_RESOURCE_URL }))
+      .rejects
+      .toThrow('must contain importable public signing keys');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('loads authorization server metadata and JWKS at startup and returns the verified subject and scopes', async () => {
@@ -74,6 +109,7 @@ describe('oauth resource server auth helper', () => {
     const { verifier } = await createOAuthAuthentication({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
+      resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
       verifyStrategy: 'jwks',
     });
     const token = await createOAuthAccessToken();
@@ -115,11 +151,12 @@ describe('oauth resource server auth helper', () => {
     const { verifier } = await createOAuthAuthentication({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
+      resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
       verifyStrategy: 'jwks',
     });
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 30_001);
     const rotatedToken = await new SignJWT({ sub: OAUTH_FIXTURE_SUBJECT, scope: 'search:read tools:list' })
-      .setProtectedHeader({ alg: 'RS256', kid: 'rotated-rs256-key' })
+      .setProtectedHeader({ alg: 'RS256', kid: 'rotated-rs256-key', typ: 'at+jwt' })
       .setIssuedAt()
       .setExpirationTime('5m')
       .setAudience(OAUTH_FIXTURE_AUDIENCE)
@@ -148,6 +185,7 @@ describe('oauth resource server auth helper', () => {
     const { verifier } = await createOAuthAuthentication({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
+      resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
       verifyStrategy: 'jwks',
     });
     const token = await createOAuthAccessToken();
@@ -157,15 +195,18 @@ describe('oauth resource server auth helper', () => {
     });
   });
 
-  it('uses the OIDC path-based discovery URL for issuers with path components', async () => {
-    const pathIssuer = `${OAUTH_FIXTURE_ISSUER}/realms/demo`;
+  it.each(['path-inserted', 'path-appended'] as const)('supports %s OIDC discovery for issuers with path components', async (location) => {
+    const issuerPath = '/realms/demo';
+    const pathIssuer = `${OAUTH_FIXTURE_ISSUER}${issuerPath}`;
     const pathJwksUri = `${pathIssuer}${OAUTH_FIXTURE_JWKS_PATH}`;
+    const oauthDiscovery = OAUTH_FIXTURE_ISSUER + OAUTH_FIXTURE_DISCOVERY_PATH + issuerPath;
+    const insertedDiscovery = OAUTH_FIXTURE_ISSUER + OAUTH_FIXTURE_OIDC_DISCOVERY_PATH + issuerPath;
+    const appendedDiscovery = pathIssuer + OAUTH_FIXTURE_OIDC_DISCOVERY_PATH;
+    const discovery = location === 'path-inserted' ? insertedDiscovery : appendedDiscovery;
 
-    globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = toUrlString(input);
-      if (url === `${OAUTH_FIXTURE_ISSUER}${OAUTH_FIXTURE_DISCOVERY_PATH}/realms/demo`)
-        return jsonResponse({ error: 'not_found' }, 404);
-      if (url === `${pathIssuer}${OAUTH_FIXTURE_OIDC_DISCOVERY_PATH}`) {
+      if (url === discovery) {
         return jsonResponse(buildOAuthAuthorizationServerMetadata({
           issuer: pathIssuer,
           jwks_uri: pathJwksUri,
@@ -173,12 +214,14 @@ describe('oauth resource server auth helper', () => {
       }
       if (url === pathJwksUri)
         return jsonResponse(jwtFixtureJwks);
-      throw new Error(`Unexpected fetch ${url}`);
+      return new Response(null, { status: 404 });
     });
+    globalThis.fetch = fetchMock;
 
     const { verifier } = await createOAuthAuthentication({
       issuer: pathIssuer,
       audience: OAUTH_FIXTURE_AUDIENCE,
+      resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
       verifyStrategy: 'jwks',
     });
     const token = await createOAuthAccessToken({ issuer: pathIssuer });
@@ -186,6 +229,12 @@ describe('oauth resource server auth helper', () => {
     await expect(verifier.verifyAccessToken(token)).resolves.toMatchObject({
       clientId: OAUTH_FIXTURE_SUBJECT,
     });
+    expect(fetchMock.mock.calls.map(([input]) => toUrlString(input))).toEqual([
+      oauthDiscovery,
+      insertedDiscovery,
+      ...(location === 'path-appended' ? [appendedDiscovery] : []),
+      pathJwksUri,
+    ]);
   });
 
   it('rejects JWKS tokens whose issuer does not match the configured OAuth issuer', async () => {
@@ -201,6 +250,7 @@ describe('oauth resource server auth helper', () => {
     const { verifier } = await createOAuthAuthentication({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
+      resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
       verifyStrategy: 'jwks',
     });
     const wrongIssuerToken = await createOAuthAccessToken({
@@ -234,6 +284,7 @@ describe('oauth resource server auth helper', () => {
     const { auth } = resolveRuntimeConfig({
       BRAVE_MCP_OAUTH_ISSUER: OAUTH_FIXTURE_ISSUER,
       BRAVE_MCP_OAUTH_AUDIENCE: OAUTH_FIXTURE_AUDIENCE,
+      BRAVE_MCP_OAUTH_RESOURCE_URL: OAUTH_FIXTURE_RESOURCE_URL,
       BRAVE_MCP_OAUTH_CLIENT_ID: ' client: id ',
       BRAVE_MCP_OAUTH_CLIENT_SECRET: ' secret%+value ',
       BRAVE_MCP_OAUTH_VERIFY_STRATEGY: 'introspect',
@@ -255,6 +306,7 @@ describe('oauth resource server auth helper', () => {
     await expect(createOAuthAuthentication({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
+      resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
       clientId: 'fixture-client',
       clientSecret: 'fixture-secret',
       verifyStrategy: 'introspect',
@@ -262,35 +314,44 @@ describe('oauth resource server auth helper', () => {
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(OAUTH_FIXTURE_ISSUER + OAUTH_FIXTURE_DISCOVERY_PATH, { redirect: 'error', signal: expect.any(AbortSignal) });
   });
 
-  it('fails startup when introspection metadata advertises only unsupported client auth methods', async () => {
-    globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+  it.each([
+    ['a string', 'client_secret_basic', 'introspection_endpoint_auth_methods_supported must be an array of non-empty strings'],
+    ['null', null, 'introspection_endpoint_auth_methods_supported must be an array of non-empty strings'],
+    ['a mixed array', ['client_secret_basic', { detail: 'fixture-provider-marker' }], 'introspection_endpoint_auth_methods_supported must be an array of non-empty strings'],
+    ['an empty array', [], 'unsupported introspection auth methods'],
+    ['only unsupported methods', ['fixture-provider-marker'], 'unsupported introspection auth methods'],
+  ] as const)('rejects %s in introspection auth metadata without logging it', async (_reason, methods, error) => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = toUrlString(input);
       if (url === `${OAUTH_FIXTURE_ISSUER}${OAUTH_FIXTURE_DISCOVERY_PATH}`) {
-        return jsonResponse(buildOAuthAuthorizationServerMetadata({
-          introspection_endpoint: OAUTH_FIXTURE_INTROSPECTION_ENDPOINT,
-          introspection_endpoint_auth_methods_supported: ['private_key_jwt'],
-        }));
+        return jsonResponse({
+          ...buildOAuthAuthorizationServerMetadata(),
+          introspection_endpoint_auth_methods_supported: methods,
+        });
       }
       throw new Error(`Unexpected fetch ${url}`);
     });
+    globalThis.fetch = fetchMock;
 
-    await expect(createOAuthAuthentication({
+    const startup = createOAuthAuthentication({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
+      resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
       clientId: 'client-123',
       clientSecret: 'secret-abc',
       verifyStrategy: 'introspect',
-    })).rejects.toThrow(
-      'OAuth auth startup error: unsupported introspection auth methods ["private_key_jwt"]; supported methods are "client_secret_basic" and "client_secret_post"',
-    );
+    });
+    await expect(startup).rejects.toThrow(error);
+    await expect(startup).rejects.toHaveProperty('message', expect.not.stringContaining('fixture-provider-marker'));
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
-  it('rejects inactive or wrong-audience introspection responses', async () => {
+  it.each([
+    ['inactive', { active: false }],
+    ['wrong audience', { audience: 'different-audience' }],
+    ['wrong issuer', { issuer: `${OAUTH_FIXTURE_ISSUER}/` }],
+  ] as const)('rejects introspection responses with %s', async (_reason, claims) => {
     const token = await createOAuthAccessToken();
-    const responses = [
-      buildOAuthIntrospectionResponse({ active: false }),
-      buildOAuthIntrospectionResponse({ audience: 'different-audience' }),
-    ];
     globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = toUrlString(input);
       if (url === `${OAUTH_FIXTURE_ISSUER}${OAUTH_FIXTURE_DISCOVERY_PATH}`) {
@@ -299,36 +360,20 @@ describe('oauth resource server auth helper', () => {
         }));
       }
       if (url === OAUTH_FIXTURE_INTROSPECTION_ENDPOINT)
-        return jsonResponse(responses.shift() ?? buildOAuthIntrospectionResponse({ active: false }));
+        return jsonResponse(buildOAuthIntrospectionResponse(claims));
       throw new Error(`Unexpected fetch ${url}`);
     });
 
     const { verifier } = await createOAuthAuthentication({
       issuer: OAUTH_FIXTURE_ISSUER,
       audience: OAUTH_FIXTURE_AUDIENCE,
+      resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
       clientId: 'client-123',
       clientSecret: 'secret-abc',
       verifyStrategy: 'introspect',
     });
 
     await expect(verifier.verifyAccessToken(token)).rejects.toMatchObject({ code: OAuthErrorCode.InvalidToken });
-    await expect(verifier.verifyAccessToken(token)).rejects.toMatchObject({ code: OAuthErrorCode.InvalidToken });
-  });
-
-  it('builds protected resource metadata and its root discovery URL from the request URL', () => {
-    expect(buildOAuthProtectedResourceMetadata('http://localhost:3001/mcp', {
-      issuer: OAUTH_FIXTURE_ISSUER,
-      audience: OAUTH_FIXTURE_AUDIENCE,
-      verifyStrategy: 'jwks',
-    })).toEqual({
-      resource: 'http://localhost:3001/mcp',
-      authorization_servers: [OAUTH_FIXTURE_ISSUER],
-      bearer_methods_supported: ['header'],
-    });
-
-    expect(getOAuthProtectedResourceMetadataUrl('http://localhost:3001/mcp')).toBe(
-      `http://localhost:3001${OAUTH_PROTECTED_RESOURCE_METADATA_PATH}`,
-    );
   });
 });
 

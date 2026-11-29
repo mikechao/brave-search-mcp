@@ -7,24 +7,30 @@ export interface OAuthResourceSettings {
   audience: string | string[];
   issuerUrl: URL;
   expectedResource?: URL;
-  resourceUrl?: URL;
+  resourceUrl: URL;
   requiredScopes?: string[];
 }
 
 export function resolveOAuthResourceSettings(config: OAuthAuthConfig): OAuthResourceSettings {
-  const resourceValue = config.resourceUrl;
-  const resourceUrl = resourceValue === undefined ? undefined : parseResourceUrl(resourceValue);
+  const configuredAudience = config.audience?.trim() || undefined;
+  const resourceUrl = parseResourceUrl(config.resourceUrl ?? configuredAudience);
+  if (!resourceUrl) {
+    if (config.resourceUrl !== undefined)
+      throw new Error('Config error: auth.oauth.resourceUrl must be an HTTPS URL ending in /mcp without credentials, a query, or a fragment');
+    throw new Error('Config error: OAuth requires the public HTTPS /mcp URL in BRAVE_MCP_OAUTH_RESOURCE_URL or BRAVE_MCP_OAUTH_AUDIENCE');
+  }
   const requiredScopes = config.requiredScopes?.length ? [...new Set(config.requiredScopes)] : undefined;
+  if (requiredScopes?.includes('offline_access'))
+    throw new Error('Config error: BRAVE_MCP_OAUTH_REQUIRED_SCOPES must not include offline_access');
   for (const scope of requiredScopes ?? []) {
     // RFC 6749 scope-token allows visible ASCII except double quote and backslash.
     if (!scope || /[^\x21\x23-\x5B\x5D-\x7E]/.test(scope))
       throw new Error('Config error: auth.oauth.requiredScopes must contain valid OAuth scope tokens');
   }
 
-  const configuredAudience = config.audience?.trim() || undefined;
   const urlAudience = configuredAudience === undefined || /^https?:/i.test(configuredAudience) || configuredAudience.includes('://');
   const expectedResource = urlAudience ? resourceUrl : undefined;
-  let audience: OAuthResourceSettings['audience'] | undefined = configuredAudience;
+  let audience: OAuthResourceSettings['audience'] = configuredAudience ?? resourceUrl.href;
   if (expectedResource) {
     const canonicalAudience = expectedResource.href;
     audience = canonicalAudience;
@@ -36,9 +42,6 @@ export function resolveOAuthResourceSettings(config: OAuthAuthConfig): OAuthReso
     }
   }
 
-  if (!audience)
-    throw new Error('Config error: OAuth requires auth.oauth.audience (BRAVE_MCP_OAUTH_AUDIENCE) or auth.oauth.resourceUrl (BRAVE_MCP_OAUTH_RESOURCE_URL)');
-
   const issuerUrl = parseAuthProviderUrl(config.issuer, 'Config error: auth.oauth.issuer', true);
   if (issuerUrl.href.includes('?'))
     throw new Error('Config error: auth.oauth.issuer must be an issuer URL without a query');
@@ -46,9 +49,9 @@ export function resolveOAuthResourceSettings(config: OAuthAuthConfig): OAuthReso
   return { audience, issuerUrl, expectedResource, resourceUrl, requiredScopes };
 }
 
-function parseResourceUrl(value: string): URL {
-  const url = URL.canParse(value) ? new URL(value) : undefined;
+function parseResourceUrl(value: string | undefined): URL | undefined {
+  const url = value !== undefined && URL.canParse(value) ? new URL(value) : undefined;
   if (!url || url.protocol !== 'https:' || url.pathname !== '/mcp' || url.username || url.password || /[?#]/.test(url.href))
-    throw new Error('Config error: auth.oauth.resourceUrl must be an HTTPS URL ending in /mcp without credentials, a query, or a fragment');
+    return undefined;
   return url;
 }
