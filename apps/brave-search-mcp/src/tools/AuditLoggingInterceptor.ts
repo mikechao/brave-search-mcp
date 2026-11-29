@@ -35,6 +35,7 @@ export interface AuditEvent {
   wasRedacted: boolean;
   denyCode?: string;
   denyReason?: string;
+  errorCode?: 'TOOL_EXECUTION_ERROR';
   errorMessage?: string;
 }
 
@@ -96,7 +97,8 @@ export class AuditLoggingInterceptor implements ToolInterceptor {
       wasRedacted: false, // Keep this field in the version 1 audit event schema.
       ...(context.denyCode ? { denyCode: context.denyCode } : {}),
       ...(context.denyReason ? { denyReason: context.denyReason } : {}),
-      ...(context.errorMessage ? { errorMessage: context.errorMessage } : {}),
+      ...(context.outcome === 'error' ? { errorCode: 'TOOL_EXECUTION_ERROR' } : {}),
+      ...(this.config.logRawInputs && context.errorMessage ? { errorMessage: context.errorMessage } : {}),
     };
   }
 

@@ -81,6 +81,7 @@ export class BraveLLMContextSearchTool {
     return executeTool({
       toolName: this.name,
       input,
+      outputSchema: this.outputSchema,
       executeCore: value => this.executeCore(value),
       buildErrorResult: (_value, error) => buildToolErrorResult(this.name, error),
       interceptors: this.interceptors,

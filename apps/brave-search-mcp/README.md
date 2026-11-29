@@ -10,6 +10,10 @@ An MCP Server implementation that integrates the [Brave Search API](https://brav
 
 HTTP and stdio clients must support MCP protocol revision [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28) and use `server/discover`. The server rejects the older `initialize` handshake on both transports. When using the v2 TypeScript SDK, pin the client with `{ versionNegotiation: { mode: { pin: '2026-07-28' } } }`.
 
+For clients that only support `initialize`, pin the server package to `brave-search-mcp@2.1.0`. Use Node.js 24 for the legacy HTTP server. Node.js 20.19.0 works with the 2.1.0 stdio server, but its HTTP server requires `Promise.withResolvers`, which is unavailable on that runtime.
+
+See the [3.0.0 migration guide](https://github.com/mikechao/brave-search-mcp/blob/main/docs/migrate-3.0.md) for runtime, tool, and deployment changes.
+
 ## Features
 
 - **Web Search**: Perform a regular search on the web
@@ -81,8 +85,8 @@ HTTP and stdio clients must support MCP protocol revision [2026-07-28](https://m
   - Pre-extracted web content optimized for AI agents, LLM grounding, and RAG pipelines.
   - Uses Brave's `balanced` context threshold mode in `compact` mode and disables Brave relevance filtering in `full` mode.
   - Inputs:
-    - `query` (string): The search query. Maximum 400 characters and 50 words.
-    - `url` (string, optional): Optional URL to target. When provided, query and URL are combined for retrieval and only snippets from this exact URL are returned.
+    - `query` (string): The search query. Maximum 400 characters and 50 words. When `url` is provided, the query only ranks retrieved snippets locally in `compact` mode.
+    - `url` (string, optional): When provided, Brave retrieves context using the URL alone in both response modes. The tool returns only snippets from that exact URL.
     - `count` (number, optional, default 8): The maximum number of search results considered. Minimum 1, maximum 50.
     - `maximumNumberOfUrls` (number, optional, default 8): The maximum number of URLs to include in the response. Minimum 1, maximum 50.
     - `maximumNumberOfTokens` (number, optional, default 2048): The approximate maximum number of tokens in the returned context. Minimum 1024, maximum 32768.
@@ -182,7 +186,7 @@ Standalone HTTP accepts anonymous requests when you leave authentication unconfi
 | `BRAVE_MCP_REQUIRE_AUTH`            | Optional                                        | `false` on standalone HTTP | Set to `true` to require an authentication mechanism at startup.                       |
 | `BRAVE_MCP_HTTP_API_KEY`            | Using static bearer authentication              | None                       | Sets the bearer key for incoming MCP requests. Use a key without whitespace or commas. |
 | `BRAVE_MCP_JWKS_URI`                | Configuring JSON Web Token (JWT) authentication | None                       | Sets the JSON Web Key Set (JWKS) endpoint for JWT verification.                        |
-| `BRAVE_MCP_AUTH_AUDIENCE`           | Using JWT authentication on Vercel              | None                       | Sets the expected JWT audience.                                                        |
+| `BRAVE_MCP_AUTH_AUDIENCE`           | Using JWT authentication                        | None                       | Sets the expected JWT audience.                                                        |
 | `BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS` | Optional                                        | `30`                       | Sets the clock skew tolerance for JWT verification in seconds.                         |
 | `BRAVE_MCP_OAUTH_ISSUER`            | Configuring OAuth authentication                | None                       | Sets the OAuth issuer URL.                                                             |
 | `BRAVE_MCP_OAUTH_AUDIENCE`          | See OAuth requirements below                    | Resource URL, if set       | Sets the expected OAuth access token audience.                                         |
@@ -192,21 +196,27 @@ Standalone HTTP accepts anonymous requests when you leave authentication unconfi
 | `BRAVE_MCP_OAUTH_CLIENT_SECRET`     | Using introspection                             | None                       | Sets the OAuth client secret.                                                          |
 | `BRAVE_MCP_OAUTH_REQUIRED_SCOPES`   | Optional                                        | No required scopes         | Sets comma-separated scopes, such as `search:read`, that an OAuth token must include.  |
 
-OAuth on Vercel and OAuth scope enforcement both require an explicit audience, a resource URL, or both.
+OAuth on standalone HTTP and Vercel requires `BRAVE_MCP_OAUTH_AUDIENCE`, `BRAVE_MCP_OAUTH_RESOURCE_URL`, or both.
+
+Use direct HTTPS URLs for the OAuth issuer and JWKS endpoints. Plain HTTP is allowed for loopback JWT endpoints and loopback OAuth issuers with loopback JWKS endpoints.
+
+Introspection requires an HTTPS endpoint from issuer metadata that accepts requests directly. Configure the OAuth client ID and secret exactly as provided by the issuer, including any spaces.
 
 #### Request limits and audit logging
 
-| Variable                          | Required when | Default if unset | Purpose                                                                                                 |
-| --------------------------------- | ------------- | ---------------- | ------------------------------------------------------------------------------------------------------- |
-| `BRAVE_MCP_REQUEST_LIMIT`         | Optional      | No request cap   | Sets a positive integer cap on tool calls. Fallback calls are exempt.                                   |
-| `BRAVE_MCP_WINDOW_SECONDS`        | Optional      | `0`              | Sets the rolling window in seconds. Use `0` to count all calls in the connection.                       |
-| `BRAVE_MCP_COOLDOWN_SECONDS`      | Optional      | `0`              | Sets how many seconds to block calls after they exceed the rolling limit. Use `0` to skip the cooldown. |
-| `BRAVE_MCP_REQUIRE_JUSTIFICATION` | Optional      | `false`          | Set to `true` to require a non-empty `justification` string on tool calls.                              |
-| `BRAVE_MCP_AUDIT_LOG`             | Optional      | `false`          | Set to `true` to emit audit logs.                                                                       |
-| `BRAVE_MCP_AUDIT_LOG_RAW`         | Optional      | `false`          | Set to `true` to include raw query text and URLs in audit logs.                                         |
-| `BRAVE_MCP_AUDIT_HMAC_SECRET`     | Reserved      | None             | Leave unset. This setting is reserved for keyed audit fingerprints.                                     |
+| Variable                          | Required when      | Default if unset | Purpose                                                                                                 |
+| --------------------------------- | ------------------ | ---------------- | ------------------------------------------------------------------------------------------------------- |
+| `BRAVE_MCP_REQUEST_LIMIT`         | Optional for stdio | No request cap   | Sets a positive integer cap on tool calls. Fallback calls are exempt.                                   |
+| `BRAVE_MCP_WINDOW_SECONDS`        | Optional           | `0`              | Sets the rolling window in seconds. Use `0` to count all calls in the connection.                       |
+| `BRAVE_MCP_COOLDOWN_SECONDS`      | Optional           | `0`              | Sets how many seconds to block calls after they exceed the rolling limit. Use `0` to skip the cooldown. |
+| `BRAVE_MCP_REQUIRE_JUSTIFICATION` | Optional           | `false`          | Set to `true` to require a non-empty `justification` string on tool calls.                              |
+| `BRAVE_MCP_AUDIT_LOG`             | Optional           | `false`          | Set to `true` to emit audit logs.                                                                       |
+| `BRAVE_MCP_AUDIT_LOG_RAW`         | Optional           | `false`          | Set to `true` to include raw queries, URLs, justifications, and tool error messages in audit events.    |
+| `BRAVE_MCP_AUDIT_HMAC_SECRET`     | Reserved           | None             | Leave unset. This setting is reserved for keyed audit fingerprints.                                     |
 
-The request cap tracks tool calls across a stdio connection. Each HTTP request starts with a fresh count.
+The request cap tracks tool calls across a stdio connection. Standalone HTTP and Vercel reject a configured cap at startup.
+
+For audit event examples and coverage, see the [audit logging and justification guide](https://github.com/mikechao/brave-search-mcp/blob/main/newFeatures.md).
 
 ### HTTP authentication responses
 
@@ -218,11 +228,13 @@ Missing or rejected credentials return HTTP `401` with an `invalid_token` JSON e
 
 ### OAuth discovery and required scopes
 
-Set `BRAVE_MCP_OAUTH_RESOURCE_URL` to the public HTTPS `/mcp` URL. The server advertises `/.well-known/oauth-protected-resource/mcp` in its challenges and serves the same document at `/.well-known/oauth-protected-resource`. Both routes report the configured public URL behind a reverse proxy. Existing configurations without a resource URL continue to use root discovery.
+Set `BRAVE_MCP_OAUTH_RESOURCE_URL` to the public HTTPS `/mcp` URL. The server advertises `/.well-known/oauth-protected-resource/mcp` in its challenges and serves the same document at `/.well-known/oauth-protected-resource`. Both routes report the configured public URL behind a reverse proxy. Configurations with an explicit audience and no resource URL continue to use root discovery.
+
+If a reverse proxy terminates TLS and forwards plain HTTP to the server, set `BRAVE_MCP_OAUTH_RESOURCE_URL` to the client-facing HTTPS `/mcp` URL even when an explicit audience is configured. This ensures the OAuth challenge and discovery document advertise the public HTTPS URLs.
 
 For URL audiences, configure the identity provider to issue the public `/mcp` URL as an audience. The server uses the resource URL as the expected audience by default. An explicit URL audience must identify the same endpoint. The server accepts the configured audience and the canonical URL it publishes in discovery, including when the configured audience spells out the default HTTPS port. For an opaque audience, set `BRAVE_MCP_OAUTH_AUDIENCE` to the identifier the provider issues specifically for this server. Configure the issuer to publish OAuth discovery metadata for the same issuer URL.
 
-After the identity provider issues the scopes your clients need, set `BRAVE_MCP_OAUTH_REQUIRED_SCOPES=search:read`. Scope enforcement requires a configured audience or canonical resource URL. The server advertises the required scopes in discovery and challenges. Valid credentials missing a required scope receive HTTP `403 insufficient_scope`. Leave the variable unset to keep scope enforcement off.
+After the identity provider issues the scopes your clients need, set `BRAVE_MCP_OAUTH_REQUIRED_SCOPES=search:read`. The server advertises the required scopes in discovery and challenges. Valid credentials missing a required scope receive HTTP `403 insufficient_scope`. Leave the variable unset to keep scope enforcement off.
 
 ### Vercel
 
@@ -286,7 +298,9 @@ In the ChatGPT UI, click the '+' button, scroll to '...more', select the newly c
 
 ### Usage with Claude Code
 
-For [Claude Code](https://claude.ai/code) users, run this command:
+Claude Code can connect over stdio or HTTP when its v2 MCP runtime negotiates revision `2026-07-28`. On a Claude Code version that supports both runtimes, set `MCP_SDK_GENERATION=v2` and `MCP_PROTOCOL_NEGOTIATION=auto` in the environment that starts Claude Code to select the v2 runtime and enable discovery. See the [Claude Code MCP runtime documentation](https://code.claude.com/docs/en/mcp#mcp-client-runtimes).
+
+For the v2 runtime, use the stdio command for your platform. If your setup uses the v1 runtime or forces legacy negotiation, replace `brave-search-mcp` in the command's arguments with `brave-search-mcp@2.1.0`.
 
 **Windows:**
 
@@ -330,7 +344,7 @@ docker run --rm -p 3001:3001 -e BRAVE_API_KEY="YOUR_API_KEY_HERE" brave-search-m
 
 ```json
 {
-  "mcp-servers": {
+  "mcpServers": {
     "brave-search": {
       "command": "docker",
       "args": [
@@ -355,7 +369,7 @@ Add this to your `claude_desktop_config.json`:
 
 ```json
 {
-  "mcp-servers": {
+  "mcpServers": {
     "brave-search": {
       "command": "npx",
       "args": [
@@ -372,14 +386,17 @@ Add this to your `claude_desktop_config.json`:
 
 ### Usage with LibreChat
 
-Add this to librechat.yaml
+LibreChat's legacy MCP client uses `initialize`. Add this configuration to `librechat.yaml` to run the compatible `2.1.0` server. Use the modern server only with a LibreChat build that supports revision `2026-07-28` and enables `server/discover`. See [LibreChat's protocol support issue](https://github.com/LibreChat-AI/LibreChat/issues/17666).
 
 ```yaml
-brave-search:
-  command: sh
-  args:
-    - -c
-    - BRAVE_API_KEY=API KEY npx -y brave-search-mcp
+mcpServers:
+  brave-search:
+    command: npx
+    args:
+      - -y
+      - brave-search-mcp@2.1.0
+    env:
+      BRAVE_API_KEY: YOUR_API_KEY_HERE
 ```
 
 ## Contributing

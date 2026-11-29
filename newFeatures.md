@@ -1,17 +1,15 @@
-# New Features
+# Audit logging and justification
 
-## Audit Logging And Justification Enforcement
+Operators can enable structured audit events for tool executions and optionally require callers to provide a business reason. Both features work in stdio and Streamable HTTP.
 
-Operators can now enable structured audit events for every MCP tool invocation and optionally require callers to provide a business reason for each request. This works in both stdio mode and Streamable HTTP mode.
+## What it does
 
-### What it does
-
-- **Structured audit events:** When enabled, the server writes one JSON line to `stderr` after every tool call. Each event records the tool name, whether the call succeeded, failed, or was denied, whether it was a local-to-web fallback, and whether `query`, `url`, or `justification` were present.
-- **Safe-by-default logging:** Raw `query`, `url`, and `justification` values are not logged unless explicitly requested. By default the audit event includes SHA-256 hashes and field lengths instead.
+- **Structured audit events:** When enabled, the server writes one JSON line to `stderr` for each tool execution that reaches a handler, including local-to-web fallback executions. Each event records the tool name, outcome, and whether `query`, `url`, or `justification` were present. The MCP SDK validates inputs before it invokes the handler.
+- **Audit redaction:** By default, JSON audit events include SHA-256 hashes and field lengths for `query`, `url`, and `justification`, and report tool failures with an error code.
 - **Optional justification enforcement:** When enabled, every tool call must include a non-empty `justification` string. Requests that omit it, or provide only whitespace, are denied before the Brave API is called.
 - **Shared tool support:** Every tool now accepts an optional `justification` field. If `brave_local_search` falls back to `brave_web_search`, the same justification is preserved on the fallback call.
 
-### How to turn on audit logging
+## How to turn on audit logging
 
 Set `BRAVE_MCP_AUDIT_LOG=true` before starting the server:
 
@@ -23,7 +21,9 @@ npx brave-search-mcp
 
 Audit events are written to `stderr`, not `stdout`, so stdio MCP traffic stays intact.
 
-### How to log raw inputs instead of hashes
+Diagnostic messages also use `stderr`. They are outside audit redaction and can include provider errors that echo request inputs.
+
+## How to log raw inputs
 
 Add `BRAVE_MCP_AUDIT_LOG_RAW=true`:
 
@@ -34,9 +34,9 @@ BRAVE_MCP_AUDIT_LOG_RAW=true \
 npx brave-search-mcp
 ```
 
-Use this only when operators explicitly need human-readable request payloads in the process logs.
+This includes raw query text, URLs, justifications, and tool error messages in JSON audit events.
 
-### How to require justification
+## How to require justification
 
 Add `BRAVE_MCP_REQUIRE_JUSTIFICATION=true`:
 
@@ -58,14 +58,17 @@ When enforcement is enabled, every tool accepts the same additional request fiel
 
 Justification enforcement is independent of audit logging. Denied requests return a structured error to the caller but no audit events are written to `stderr` unless `BRAVE_MCP_AUDIT_LOG=true` is also set.
 
-The server checks request limits before it checks justification. Audit logging records rate-limited requests when enabled.
+In stdio mode, the server checks the request limit before it checks justification. Audit logging records those denials when enabled.
 
-### Representative success event
+## Representative success event
 
 ```json
 {
   "schemaVersion": "1",
   "timestamp": "2026-05-26T18:11:23.124Z",
+  "requestId": "72b168ef-9d63-4490-853e-c6fb9a570bf6",
+  "transport": "stdio",
+  "authSource": "stdio-process",
   "toolName": "brave_web_search",
   "outcome": "success",
   "isFallback": false,
@@ -81,12 +84,15 @@ The server checks request limits before it checks justification. Audit logging r
 }
 ```
 
-### Representative denial event
+## Representative denial event
 
 ```json
 {
   "schemaVersion": "1",
   "timestamp": "2026-05-26T18:11:23.121Z",
+  "requestId": "27a9a4d8-67f5-4115-8a6e-bab02cdd34a6",
+  "transport": "stdio",
+  "authSource": "stdio-process",
   "toolName": "brave_web_search",
   "outcome": "denied",
   "isFallback": false,
@@ -102,10 +108,10 @@ The server checks request limits before it checks justification. Audit logging r
 }
 ```
 
-### Environment variables summary
+## Environment variables summary
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
-| `BRAVE_MCP_AUDIT_LOG` | No | `false` | Set to `true` to emit one audit JSON line to `stderr` after each tool call. |
-| `BRAVE_MCP_AUDIT_LOG_RAW` | No | `false` | Set to `true` to log raw `query`, `url`, and `justification` text instead of hashes. Has no effect unless `BRAVE_MCP_AUDIT_LOG=true` is also set. |
-| `BRAVE_MCP_REQUIRE_JUSTIFICATION` | No | `false` | Set to `true` to deny any tool call whose `justification` is missing or blank after trimming. This currently also enables audit-event emission to `stderr` even if `BRAVE_MCP_AUDIT_LOG` is unset. |
+| `BRAVE_MCP_AUDIT_LOG` | No | `false` | Set to `true` to emit JSON audit events for calls that reach a tool handler. |
+| `BRAVE_MCP_AUDIT_LOG_RAW` | No | `false` | Set to `true` with audit logging enabled to include raw inputs and tool error messages in audit events. |
+| `BRAVE_MCP_REQUIRE_JUSTIFICATION` | No | `false` | Set to `true` to deny calls whose `justification` is missing or blank. Set `BRAVE_MCP_AUDIT_LOG=true` to record these denials. |

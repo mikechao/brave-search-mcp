@@ -3,71 +3,91 @@ on:
   release:
     types: [created]
 jobs:
-  publish-to-npm:
+  prepare-release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
-      - name: Prepare npm config for trusted publishing
-        run: |
-          echo "registry=https://registry.npmjs.org/" > "$RUNNER_TEMP/npmrc"
-          npm config delete //registry.npmjs.org/:_authToken || true
-      - name: Install dependencies and build 🔧
+      - name: Install dependencies and build
         run: |
           pnpm install --frozen-lockfile
-          pnpm run build || (echo "Build failed" && exit 1)
+          pnpm run build
         working-directory: apps/brave-search-mcp
-      - name: Rewrite workspace dependency for publish
-        run: node scripts/rewrite-workspace-dep.js
+      - name: Pack npm tarball and MCPB
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-artifacts"
+          node scripts/rewrite-workspace-dep.js
+          npm pack --pack-destination "$RUNNER_TEMP/release-artifacts"
+          pnpm dlx @anthropic-ai/mcpb@2.1.2 pack . "$RUNNER_TEMP/release-artifacts/brave-search-mcp.mcpb"
         working-directory: apps/brave-search-mcp
-      - name: Publish to NPM 📦
-        run: npm publish --provenance
-        working-directory: apps/brave-search-mcp
-        env:
-          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
+      - name: Smoke-test both artifacts
+        run: |
+          set -euo pipefail
+
+          scratch="$(mktemp -d)"
+          mkdir -p "$scratch/npm" "$scratch/mcpb"
+          printf '%s\n' '{"private":true}' > "$scratch/npm/package.json"
+          tarballs=("$RUNNER_TEMP/release-artifacts/"*.tgz)
+          test "${#tarballs[@]}" -eq 1
+          npm --prefix "$scratch/npm" install --engine-strict --ignore-scripts --no-audit --no-fund "${tarballs[0]}"
+          unzip -q "$RUNNER_TEMP/release-artifacts/brave-search-mcp.mcpb" -d "$scratch/mcpb"
+
+          smoke_test() {
+            printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"release-smoke","version":"1.0.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}' |
+              BRAVE_API_KEY=fixture timeout 15s "$@" |
+              jq -e '.result.tools | any(.name == "brave_web_search")'
+          }
+
+          cd "$scratch/npm"
+          smoke_test ./node_modules/.bin/brave-search-mcp
+          cd "$scratch/mcpb"
+          smoke_test node dist/index.js
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: ${{ runner.temp }}/release-artifacts
+          if-no-files-found: error
+
+  publish-to-npm:
+    needs: prepare-release
+    runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write
-
-  create-dxt-release:
-    needs: publish-to-npm
-    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v6.1.0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
-      - name: Install dependencies and build 🔧
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: ${{ runner.temp }}/release-artifacts
+      - name: Publish the tested tarball to npm
         run: |
-          pnpm install --frozen-lockfile
-          pnpm run build || (echo "Build failed" && exit 1)
-        working-directory: apps/brave-search-mcp
-      - name: Install Anthropic MCPB CLI
-        run: pnpm add -g @anthropic-ai/mcpb
-      - name: Clean for MCPB packaging
-        run: |
-          rm -rf node_modules
-          rm -rf ../../node_modules
-        working-directory: apps/brave-search-mcp
-      - name: Create MCPB file
-        run: mcpb pack
-        working-directory: apps/brave-search-mcp
-      - name: Debug MCPB file
-        run: |
-          ls -la apps/brave-search-mcp/*.mcpb || echo "No .mcpb files found"
-          find apps/brave-search-mcp -name "*.mcpb" -type f || echo "No .mcpb files found in subdirectories"
+          printf '%s\n' 'registry=https://registry.npmjs.org/' > "$NPM_CONFIG_USERCONFIG"
+          npm publish "$RUNNER_TEMP/release-artifacts/"*.tgz --provenance
+        env:
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
+
+  upload-mcpb:
+    needs: [prepare-release, publish-to-npm]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: ${{ runner.temp }}/release-artifacts
       - name: Upload MCPB to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: apps/brave-search-mcp/brave-search-mcp.mcpb
+          files: ${{ runner.temp }}/release-artifacts/brave-search-mcp.mcpb
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-    permissions:
-      contents: write
-      id-token: write

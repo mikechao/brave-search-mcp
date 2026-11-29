@@ -195,19 +195,13 @@ This starts an interactive CLI to generate `manifest.json`.
    pnpm build
    ```
 
-2. **Install production dependencies only** (creates a smaller bundle)
-
-   ```bash
-   pnpm install --prod
-   ```
-
-3. **Generate the bundle**
+2. **Generate the bundle**
 
    ```bash
    mcpb pack
    ```
 
-   This validates `manifest.json` and creates a `.mcpb` file (essentially a zip) containing the directory contents.
+   This validates `manifest.json` and creates a `.mcpb` archive with the self-contained CLI and widget assets.
 
 ## Releasing the Package
 

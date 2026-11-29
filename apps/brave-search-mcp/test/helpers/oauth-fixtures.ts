@@ -15,7 +15,7 @@ export const OAUTH_FIXTURE_OIDC_DISCOVERY_PATH = '/.well-known/openid-configurat
 export const OAUTH_FIXTURE_JWKS_PATH = '/.well-known/jwks.json';
 export const OAUTH_FIXTURE_INTROSPECTION_PATH = '/oauth/introspect';
 export const OAUTH_FIXTURE_JWKS_URI = `${OAUTH_FIXTURE_ISSUER}${OAUTH_FIXTURE_JWKS_PATH}`;
-export const OAUTH_FIXTURE_INTROSPECTION_ENDPOINT = `${OAUTH_FIXTURE_ISSUER}${OAUTH_FIXTURE_INTROSPECTION_PATH}`;
+export const OAUTH_FIXTURE_INTROSPECTION_ENDPOINT = `https://idp.example.test${OAUTH_FIXTURE_INTROSPECTION_PATH}`;
 
 interface CreateOAuthFixtureTokenOptions {
   audience?: string | string[];

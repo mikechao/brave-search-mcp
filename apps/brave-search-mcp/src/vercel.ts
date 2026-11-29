@@ -1,7 +1,7 @@
 import process from 'node:process';
 import { OAUTH_PROTECTED_RESOURCE_METADATA_PATH } from './auth/oauth-resource-server.js';
-import { validateTransportAuthConfig } from './auth/startup-validation.js';
-import { resolveRuntimeConfig } from './config-loader.js';
+import { validateHttpAuthConfig } from './auth/startup-validation.js';
+import { resolveRuntimeConfig, validateTransportGuardrailConfig } from './config-loader.js';
 import { createHttpHandler } from './http-handler.js';
 import { BraveMcpServer } from './server.js';
 
@@ -12,14 +12,8 @@ async function initializeHandler() {
 
   const featureConfig = resolveRuntimeConfig(process.env);
   const auth = { ...featureConfig.auth, requireAuth: true };
-  validateTransportAuthConfig(auth, true, message => console.warn(message));
-  if (auth.oauth) {
-    if (!auth.oauth.audience && !auth.oauth.resourceUrl)
-      throw new Error('Vercel OAuth requires BRAVE_MCP_OAUTH_AUDIENCE or BRAVE_MCP_OAUTH_RESOURCE_URL');
-  }
-  else if (auth.jwt && !auth.jwt.audience) {
-    throw new Error('Vercel JWT auth requires BRAVE_MCP_AUTH_AUDIENCE');
-  }
+  validateHttpAuthConfig(auth, message => console.warn(message));
+  validateTransportGuardrailConfig(featureConfig.guardrail, true);
 
   const isUI = process.env.BRAVE_MCP_UI === 'true';
   return createHttpHandler(

@@ -14,6 +14,7 @@ import {
 beforeEach(() => {
   vi.resetModules();
   vi.stubEnv('BRAVE_API_KEY', 'fixture-brave-key');
+  vi.stubEnv('BRAVE_MCP_REQUEST_LIMIT', undefined);
   vi.stubEnv('BRAVE_MCP_REQUIRE_AUTH', undefined);
   vi.stubEnv('BRAVE_MCP_HTTP_API_KEY', undefined);
   vi.stubEnv('BRAVE_MCP_JWKS_URI', undefined);
@@ -31,6 +32,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -50,6 +52,19 @@ it('blocks browser origins when ALLOWED_ORIGINS is an explicit empty list', asyn
 
   const direct = await handler.fetch(new Request(url, { headers }));
   expect(direct.status).toBe(401);
+});
+
+it('rejects a configured request cap on Vercel', async () => {
+  vi.stubEnv('BRAVE_MCP_HTTP_API_KEY', 'fixture-http-key');
+  vi.stubEnv('BRAVE_MCP_REQUEST_LIMIT', '1');
+  const startupError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const { default: handler } = await import('../../src/vercel.js');
+
+  const response = await handler.fetch(new Request('https://mcp.example.com/mcp'));
+  expect(response.status).toBe(500);
+  expect(startupError).toHaveBeenCalledWith('MCP startup error:', expect.objectContaining({
+    message: expect.stringContaining('BRAVE_MCP_REQUEST_LIMIT is supported only in stdio mode'),
+  }));
 });
 
 it.each([
@@ -73,6 +88,48 @@ it.each([
     expect.objectContaining({ message: expect.stringContaining(audienceSetting) }),
   );
   expect(upstream).not.toHaveBeenCalled();
+});
+
+it.each(['discovery', 'JWKS'] as const)('retries Vercel initialization after OAuth %s stalls', async (stalled) => {
+  const mcpUrl = 'https://mcp.example.com/mcp';
+  const metadataUrl = new URL('/.well-known/oauth-protected-resource/mcp', mcpUrl);
+  const discoveryUrl = OAUTH_FIXTURE_ISSUER + OAUTH_FIXTURE_DISCOVERY_PATH;
+  const stalledUrl = stalled === 'discovery' ? discoveryUrl : OAUTH_FIXTURE_JWKS_URI;
+  vi.stubEnv('BRAVE_MCP_OAUTH_ISSUER', OAUTH_FIXTURE_ISSUER);
+  vi.stubEnv('BRAVE_MCP_OAUTH_RESOURCE_URL', mcpUrl);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  const { default: handler } = await import('../../src/vercel.js');
+
+  vi.useFakeTimers();
+  let requestSignal: AbortSignal | null | undefined;
+  const upstream = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url === stalledUrl && requestSignal === undefined) {
+      requestSignal = init?.signal ?? null;
+      return new Promise<Response>(() => {});
+    }
+    if (url === discoveryUrl)
+      return Response.json(buildOAuthAuthorizationServerMetadata());
+    if (url === OAUTH_FIXTURE_JWKS_URI)
+      return Response.json(jwtFixtureJwks);
+    throw new Error(`Unexpected fixture request to ${url}`);
+  });
+  vi.stubGlobal('fetch', upstream);
+
+  const headers = { Host: 'mcp.example.com' };
+  const pending = Promise.all([
+    handler.fetch(new Request(mcpUrl, { headers })),
+    handler.fetch(new Request(metadataUrl, { headers })),
+  ]);
+  await vi.waitFor(() => expect(requestSignal).toBeInstanceOf(AbortSignal));
+  await vi.advanceTimersByTimeAsync(5_000);
+
+  expect((await pending).map(response => response.status)).toEqual([500, 500]);
+  expect(requestSignal?.aborted).toBe(true);
+  expect(upstream).toHaveBeenCalledTimes(stalled === 'discovery' ? 1 : 2);
+  const response = await handler.fetch(new Request(metadataUrl, { headers }));
+  expect(response.status).toBe(200);
+  await expect(response.json()).resolves.toMatchObject({ resource: mcpUrl });
 });
 
 it('requires auth even when disabled in config and serves canonical OAuth through rewritten URLs', async () => {

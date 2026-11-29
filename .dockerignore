@@ -4,5 +4,6 @@
 .pnpm-store
 .turbo
 **/dist
-.env
-.env.*
+**/.env
+**/.env.*
+**/.vercel

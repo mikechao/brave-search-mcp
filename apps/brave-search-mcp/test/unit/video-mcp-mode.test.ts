@@ -1,7 +1,10 @@
+// @vitest-environment jsdom
+
 import type { VideoSearchAppProps } from '../../ui/src/lib/video/VideoSearchApp.js';
-import { createElement } from 'react';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
 
 const mockState = vi.hoisted(() => {
@@ -38,7 +41,7 @@ const mockState = vi.hoisted(() => {
         updateModelContext: updateModelContextMock,
       },
       error: null,
-      toolInputs: { query: 'typescript videos' },
+      toolInputs: { query: 'typescript videos', justification: 'Find a tutorial', freshness: '2026-01-01to2026-01-31' },
       toolInputsPartial: null,
       toolResult: {
         _meta: {
@@ -137,7 +140,7 @@ describe('videoMcpMode', () => {
         updateModelContext: mockState.updateModelContextMock,
       },
       error: null,
-      toolInputs: { query: 'typescript videos' },
+      toolInputs: { query: 'typescript videos', justification: 'Find a tutorial', freshness: '2026-01-01to2026-01-31' },
       toolInputsPartial: null,
       toolResult: {
         _meta: {
@@ -165,6 +168,11 @@ describe('videoMcpMode', () => {
         availableDisplayModes: ['inline', 'fullscreen', 'pip'],
       },
     };
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('passes pagination and context callbacks to VideoSearchApp in MCP mode', async () => {
@@ -202,8 +210,37 @@ describe('videoMcpMode', () => {
         query: 'typescript videos',
         count: 10,
         offset: 1,
+        justification: 'Find a tutorial',
+        freshness: '2026-01-01to2026-01-31',
       },
     });
+  });
+
+  it('keeps the current page after a tool error and allows a successful retry', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockState.callServerToolMock.mockResolvedValueOnce({
+      isError: true,
+      content: [{ type: 'text', text: 'Rate limit exceeded' }],
+    });
+    const VideoMcpMode = await importVideoMcpMode();
+    const root = createRoot(document.createElement('div'));
+
+    try {
+      await act(async () => root.render(createElement(VideoMcpMode)));
+      const currentPage = mockState.capturedProps?.toolResult;
+      await act(async () => mockState.capturedProps!.onLoadPage!(1));
+      expect(mockState.capturedProps?.toolResult).toBe(currentPage);
+      expect(mockState.capturedProps?.pageLoadError).toContain('Rate limit exceeded');
+      expect(mockState.capturedProps?.isLoading).toBe(false);
+
+      await act(async () => mockState.capturedProps!.onLoadPage!(1));
+      expect(mockState.capturedProps?.toolResult).not.toBe(currentPage);
+      expect(mockState.capturedProps?.pageLoadError).toBeUndefined();
+    }
+    finally {
+      await act(async () => root.unmount());
+    }
   });
 
   it('updates model context when selected videos change', async () => {
@@ -234,5 +271,47 @@ describe('videoMcpMode', () => {
         },
       ],
     });
+  });
+
+  it('discards pages and in-flight updates when the host repeats a query with new filters', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const VideoMcpMode = await importVideoMcpMode();
+    const root = createRoot(document.createElement('div'));
+    const render = () => act(async () => root.render(createElement(VideoMcpMode)));
+
+    try {
+      await render();
+      const firstPage = mockState.capturedProps?.toolResult;
+      await act(async () => mockState.capturedProps!.onLoadPage!(1));
+      const cachedPage = mockState.capturedProps?.toolResult;
+      expect(cachedPage).not.toBe(firstPage);
+
+      let resolveStaleResponse!: (page: typeof cachedPage) => void;
+      mockState.callServerToolMock.mockReturnValueOnce(new Promise<typeof cachedPage>((resolve) => {
+        resolveStaleResponse = resolve;
+      }));
+      let loading: Promise<void> | undefined;
+      await act(async () => {
+        loading = mockState.capturedProps!.onLoadPage!(2);
+      });
+      expect(mockState.capturedProps?.isLoading).toBe(true);
+      mockState.useMcpAppReturn.toolInputs = { ...mockState.useMcpAppReturn.toolInputs, freshness: 'pw' };
+      await render();
+      const oldData = mockState.useMcpAppReturn.toolResult._meta.structuredContent;
+      const newResult = { _meta: { structuredContent: { ...oldData, items: [{ ...oldData.items[0], title: 'New first page' }] } } };
+      mockState.useMcpAppReturn.toolResult = newResult;
+      await render();
+
+      expect(mockState.capturedProps?.toolResult).toBe(newResult);
+      expect(mockState.capturedProps?.isLoading).toBe(false);
+      await act(async () => {
+        resolveStaleResponse(cachedPage);
+        await loading;
+      });
+      expect(mockState.capturedProps?.toolResult).toBe(newResult);
+    }
+    finally {
+      await act(async () => root.unmount());
+    }
   });
 });

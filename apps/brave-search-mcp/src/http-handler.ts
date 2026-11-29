@@ -25,6 +25,7 @@ const HTTP_ANONYMOUS_IDENTITY: CallerIdentity = {
 interface HttpAuthentication {
   authSource: 'oauth' | 'jwt' | 'http-api-key';
   verifier: OAuthTokenVerifier;
+  issuerUrl?: URL;
   expectedResource?: URL;
   resourceUrl?: URL;
   requiredScopes?: string[];
@@ -86,6 +87,8 @@ export async function createHttpHandler(
         oauthMetadata: { issuer: oauthConfig.issuer } as AuthMetadataOptions['oauthMetadata'],
         resourceServerUrl: resourceUrl,
         scopesSupported: httpAuth?.requiredScopes,
+        // The SDK's loopback exception omits IPv6, which startup has already validated.
+        dangerouslyAllowInsecureIssuerUrl: httpAuth?.issuerUrl?.protocol === 'http:' && httpAuth.issuerUrl.hostname === '[::1]',
       }
     : undefined;
 

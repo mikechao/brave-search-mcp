@@ -68,7 +68,6 @@ export default function ImageChatGPTMode() {
   } = useChatGptBridge();
   const [contextImages, setContextImages] = useState<ContextImage[]>([]);
   const [fileIdsByImageUrl, setFileIdsByImageUrl] = useState<Record<string, string>>({});
-  const [contextDisabled, setContextDisabled] = useState(false);
   const isUploadingRef = useRef(false);
   const contextImagesRef = useRef(contextImages);
   const fileIdsByImageUrlRef = useRef(fileIdsByImageUrl);
@@ -79,7 +78,7 @@ export default function ImageChatGPTMode() {
   const hasData = Boolean(toolData);
   const isInitialLoading = toolInput !== null && !hasData;
   const loadingQuery = toolInput?.query;
-  const hasContextSupport = canSetWidgetState && canUploadFile && !contextDisabled;
+  const hasContextSupport = canSetWidgetState && canUploadFile;
 
   const syncWidgetState = useCallback((images: ContextImage[], fileIdMap: Record<string, string>) => {
     if (!canSetWidgetState)
@@ -126,14 +125,6 @@ export default function ImageChatGPTMode() {
   const clearWidgetState = useCallback(() => {
     syncWidgetState([], {});
   }, [syncWidgetState]);
-
-  const disableContextForSession = useCallback((reason: string) => {
-    console.error(`Image context disabled: ${reason}`);
-    setContextDisabled(true);
-    setContextImages([]);
-    setFileIdsByImageUrl({});
-    clearWidgetState();
-  }, [clearWidgetState]);
 
   useEffect(() => {
     if (canSetWidgetState && !canUploadFile) {
@@ -200,13 +191,10 @@ export default function ImageChatGPTMode() {
       setContextImages(images);
       setFileIdsByImageUrl(nextFileIdsByImageUrl);
     }
-    catch (err) {
-      disableContextForSession(err instanceof Error ? err.message : String(err));
-    }
     finally {
       isUploadingRef.current = false;
     }
-  }, [disableContextForSession, hasContextSupport, syncWidgetState, uploadFile]);
+  }, [hasContextSupport, syncWidgetState, uploadFile]);
 
   const props: ImageSearchAppProps = {
     toolInputs: null,

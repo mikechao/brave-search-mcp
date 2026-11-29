@@ -4,8 +4,8 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import type { FeatureConfig } from './config-loader.js';
 import process from 'node:process';
 import { parseArgs } from 'node:util';
-import { validateTransportAuthConfig } from './auth/startup-validation.js';
-import { resolveRuntimeConfig } from './config-loader.js';
+import { validateHttpAuthConfig, warnIgnoredHttpAuthEnv } from './auth/startup-validation.js';
+import { resolveRuntimeConfig, validateTransportGuardrailConfig } from './config-loader.js';
 import { startServer } from './server-utils.js';
 import { BraveMcpServer } from './server.js';
 
@@ -28,10 +28,12 @@ async function main(): Promise<void> {
     allowPositionals: true,
     options: {
       http: { type: 'boolean', default: false },
+      // Existing launchers can explicitly request the default transport.
+      stdio: { type: 'boolean' },
       ui: { type: 'boolean', default: false },
     },
   });
-  const featureConfig = resolveRuntimeConfig(process.env);
+  const featureConfig = resolveRuntimeConfig(process.env, isHttp);
 
   const braveApiKey = process.env.BRAVE_API_KEY;
   if (!braveApiKey) {
@@ -40,11 +42,11 @@ async function main(): Promise<void> {
     return;
   }
 
-  validateTransportAuthConfig(
-    featureConfig.auth,
-    isHttp,
-    message => console.warn(message),
-  );
+  if (isHttp)
+    validateHttpAuthConfig(featureConfig.auth, message => console.warn(message));
+  else
+    warnIgnoredHttpAuthEnv(process.env, message => console.warn(message));
+  validateTransportGuardrailConfig(featureConfig.guardrail, isHttp);
 
   await startServer(
     createServerFactory(braveApiKey, isUI, featureConfig),

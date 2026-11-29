@@ -125,6 +125,7 @@ export class BraveVideoSearchTool {
     return executeTool({
       toolName: this.name,
       input,
+      outputSchema: this.isUI ? undefined : this.outputSchema,
       executeCore: value => this.executeCore(value),
       buildErrorResult: (value, error) => buildToolErrorResult(
         this.name,

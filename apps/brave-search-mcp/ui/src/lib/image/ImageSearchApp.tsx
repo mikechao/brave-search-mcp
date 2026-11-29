@@ -8,7 +8,6 @@ import { useMemo, useState } from 'react';
 import { SearchAppLayout } from '../shared/SearchAppLayout';
 
 const EMPTY_CONTEXT_IMAGES: ContextImage[] = [];
-const EMPTY_PENDING_IMAGE_URLS: string[] = [];
 
 function ContextSpinner() {
   return (
@@ -45,12 +44,10 @@ export default function ImageSearchApp({
 }: ImageSearchAppProps) {
   const data = (toolResult?._meta?.structuredContent ?? toolResult?.structuredContent) as ImageSearchData | undefined;
   const items = data?.items ?? [];
-  const error = data?.error;
   const hasData = Boolean(data);
-  const [pendingImageUrls, setPendingImageUrls] = useState<string[]>(EMPTY_PENDING_IMAGE_URLS);
+  const [pendingImageUrl, setPendingImageUrl] = useState<string | null>(null);
+  const [contextError, setContextError] = useState<string>();
   const contextImageUrls = useMemo(() => new Set(contextImages.map(i => i.imageUrl)), [contextImages]);
-  const pendingImageUrlSet = useMemo(() => new Set(pendingImageUrls), [pendingImageUrls]);
-  const hasPendingContextAdd = pendingImageUrls.length > 0;
   const hasContextSupport = Boolean(onContextChange);
 
   const handleOpenLink = async (item: ImageItem) => {
@@ -69,22 +66,10 @@ export default function ImageSearchApp({
   };
 
   const handleToggleContext = async (item: ImageItem) => {
-    if (!onContextChange)
+    if (!onContextChange || pendingImageUrl !== null)
       return;
 
-    if (pendingImageUrlSet.has(item.imageUrl)) {
-      return;
-    }
-
-    if (contextImageUrls.has(item.imageUrl)) {
-      onContextChange(contextImages.filter(image => image.imageUrl !== item.imageUrl));
-      return;
-    }
-
-    if (hasPendingContextAdd) {
-      return;
-    }
-
+    const isRemoving = contextImageUrls.has(item.imageUrl);
     const contextImage: ContextImage = {
       title: item.title,
       source: item.source,
@@ -94,15 +79,21 @@ export default function ImageSearchApp({
       width: item.width,
       height: item.height,
     };
-    setPendingImageUrls(current => current.includes(item.imageUrl) ? current : [...current, item.imageUrl]);
+    const nextImages = isRemoving
+      ? contextImages.filter(image => image.imageUrl !== item.imageUrl)
+      : [...contextImages, contextImage];
+    setPendingImageUrl(item.imageUrl);
+    setContextError(undefined);
     try {
-      await onContextChange([...contextImages, contextImage]);
+      await onContextChange(nextImages);
     }
-    catch {
-      // Parent wrappers own failure handling; just clear the pending UI state here.
+    catch (error) {
+      const action = isRemoving ? 'remove' : 'add';
+      console.error(`Failed to ${action} image in context:`, error);
+      setContextError(`Could not ${action} the image. Try again.`);
     }
     finally {
-      setPendingImageUrls(current => current.filter(imageUrl => imageUrl !== item.imageUrl));
+      setPendingImageUrl(null);
     }
   };
 
@@ -112,7 +103,7 @@ export default function ImageSearchApp({
       brandSub="Image Search"
       query={data?.query}
       countLabel={`${data?.count ?? 0} results`}
-      error={error}
+      error={data?.error ?? contextError}
       isInitialLoading={isInitialLoading}
       loadingQuery={loadingQuery}
       hasData={hasData}
@@ -128,14 +119,15 @@ export default function ImageSearchApp({
       <section className="image-grid">
         {items.map((item) => {
           const isInContext = contextImageUrls.has(item.imageUrl);
-          const isPending = pendingImageUrlSet.has(item.imageUrl);
+          const isPending = pendingImageUrl === item.imageUrl;
+          const pendingLabel = isInContext ? 'Removing from context' : 'Adding to context';
           const ariaLabel = isPending
-            ? 'Adding to context'
+            ? pendingLabel
             : isInContext
               ? 'Remove from context'
               : 'Add to context';
           const title = isPending
-            ? 'Adding to context'
+            ? pendingLabel
             : isInContext
               ? 'In context'
               : 'Add to context';
@@ -164,7 +156,7 @@ export default function ImageSearchApp({
                   onClick={() => handleToggleContext(item)}
                   aria-label={ariaLabel}
                   title={title}
-                  disabled={hasPendingContextAdd}
+                  disabled={pendingImageUrl !== null}
                 >
                   {isPending ? <ContextSpinner /> : isInContext ? <Check width={14} height={14} /> : <Plus width={14} height={14} />}
                 </button>

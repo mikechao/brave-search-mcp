@@ -238,6 +238,39 @@ describe('braveMcpServer', () => {
       ]);
     });
 
+    it('audits invalid standard tool output as an error', async () => {
+      mockBraveSearch.webSearch.mockResolvedValue({
+        web: { results: [{ url: 'https://example.test/' }] },
+      });
+      const audit = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+      const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const config = createDefaultFeatureConfig();
+      config.audit.enabled = true;
+      const { client, close } = await createConnectedClient(() => new BraveMcpServer(
+        'fixture-key',
+        false,
+        mockBraveSearch as unknown as BraveSearch,
+        config,
+      ));
+      try {
+        await client.listTools();
+        const result = await client.callTool({ name: TOOL_NAMES.web, arguments: { query: 'fixture' } });
+        expect(result.isError).toBe(true);
+        expect(getFirstTextContent(result)).toContain('Output validation error');
+        expect(audit).toHaveBeenCalledOnce();
+        expect(JSON.parse(String(audit.mock.calls[0][0]))).toMatchObject({
+          toolName: TOOL_NAMES.web,
+          outcome: 'error',
+          errorCode: 'TOOL_EXECUTION_ERROR',
+        });
+      }
+      finally {
+        await close();
+        audit.mockRestore();
+        logError.mockRestore();
+      }
+    });
+
     it('should register standard tools without UI metadata when isUI=false', async () => {
       const { client, close } = await createConnectedClient(server);
 
@@ -296,7 +329,7 @@ describe('braveMcpServer', () => {
         const localPayload = getStructuredContent(local);
         expect(localPayload).toMatchObject({ fallbackToWeb: true, returnedCount: 1 });
         expect(localPayload).toHaveProperty('webFallbackItems', [expectedItem]);
-        expect(localPayload).not.toHaveProperty('moreResultsAvailable');
+        expect(localPayload).toHaveProperty('moreResultsAvailable', false);
         expect(mockBraveSearch.localPoiSearch).not.toHaveBeenCalled();
         expect(mockBraveSearch.localDescriptionsSearch).not.toHaveBeenCalled();
 

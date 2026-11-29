@@ -417,6 +417,22 @@ describe('toolHelpers', () => {
       consoleSpy.mockRestore();
     });
 
+    it('calls after() with outcome error when executeCore returns a tool error', async () => {
+      const after = vi.fn();
+      const toolError: CallToolResult = { isError: true, content: [{ type: 'text', text: 'Web fallback failed' }] };
+      const result = await executeTool({
+        toolName: 'test_tool',
+        input: successInput,
+        executeCore: async () => toolError,
+        interceptors: [{ after }],
+      });
+      expect(result).toBe(toolError);
+      expect(after).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        outcome: 'error',
+        errorMessage: 'Web fallback failed',
+      }));
+    });
+
     it('calls after() with outcome denied when before() denies', async () => {
       const captured = vi.fn();
       const interceptors: ToolInterceptor[] = [

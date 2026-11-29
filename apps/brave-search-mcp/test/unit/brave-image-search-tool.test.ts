@@ -240,8 +240,6 @@ describe('braveImageSearchTool', () => {
   });
 
   it('validates count schema max matches description', () => {
-    // This is a regression test for the bug where schema allowed 50 but description said 20
-    // The description states "maximum 20", so we verify the schema enforces that limit
     const log = createLogStub();
     const tool = new BraveImageSearchTool(
       log,
@@ -249,12 +247,11 @@ describe('braveImageSearchTool', () => {
       false,
     );
 
-    // Test that count=20 (the stated maximum in the description) is valid
-    const shouldSucceed = tool.inputSchema.safeParse({ query: 'test', count: 20 });
+    const shouldSucceed = tool.inputSchema.safeParse({ query: 'test', count: 50 });
 
-    // Test that count=21 (one more than the stated maximum) is invalid
-    const shouldFail = tool.inputSchema.safeParse({ query: 'test', count: 21 });
+    const shouldFail = tool.inputSchema.safeParse({ query: 'test', count: 51 });
 
+    expect(tool.inputSchema.shape.count.description).toContain('maximum 50');
     expect(shouldSucceed.success).toBe(true);
     expect(shouldFail.success).toBe(false);
     expect(shouldFail.error?.issues[0].message).toMatch(/(less than or equal to|<=)/);

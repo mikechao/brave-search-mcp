@@ -21,7 +21,15 @@ describe('jwt bearer auth helper', () => {
   });
 
   it.each([Number.POSITIVE_INFINITY, Number.MAX_SAFE_INTEGER + 1])('rejects invalid clock skew %s when constructing a verifier', (skew) => {
-    expect(() => createJwksTokenVerifier(JWT_FIXTURE_JWKS_URI, skew, {})).toThrow('clock tolerance must be a non-negative safe integer');
+    expect(() => createJwksTokenVerifier(new URL(JWT_FIXTURE_JWKS_URI), jwtFixtureJwks, skew, {})).toThrow('clock tolerance must be a non-negative safe integer');
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('rejects a remote HTTP JWKS endpoint before fetching it', async () => {
+    await expect(createJwtTokenVerifier({
+      jwksUri: 'http://keys.example.test/jwks',
+      audience: JWT_FIXTURE_AUDIENCE,
+    })).rejects.toThrow('BRAVE_MCP_JWKS_URI must be an HTTPS URL');
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
@@ -36,7 +44,8 @@ describe('jwt bearer auth helper', () => {
       clientId: JWT_FIXTURE_SUBJECT,
       scopes: ['search:read', 'tools:list'],
     });
-    expect(globalThis.fetch).toHaveBeenCalledWith('http://127.0.0.1:4010/.well-known/jwks.json');
+    expect(globalThis.fetch).toHaveBeenNthCalledWith(1, new URL(JWT_FIXTURE_JWKS_URI), { redirect: 'error', signal: expect.any(AbortSignal) });
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
   });
 
   it('refreshes JWKS when a token references a new kid', async () => {
@@ -56,7 +65,7 @@ describe('jwt bearer auth helper', () => {
 
     globalThis.fetch = vi.fn().mockImplementation(async () => {
       jwksRequestCount += 1;
-      return new Response(JSON.stringify(jwksRequestCount <= 2 ? jwtFixtureJwks : rotatedJwks), {
+      return new Response(JSON.stringify(jwksRequestCount === 1 ? jwtFixtureJwks : rotatedJwks), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       });
@@ -78,7 +87,7 @@ describe('jwt bearer auth helper', () => {
     await expect(verifier.verifyAccessToken(rotatedToken)).resolves.toMatchObject({
       clientId: JWT_FIXTURE_SUBJECT,
     });
-    expect(jwksRequestCount).toBe(3);
+    expect(jwksRequestCount).toBe(2);
   });
 
   it('rejects malformed tokens and tokens for a different audience', async () => {

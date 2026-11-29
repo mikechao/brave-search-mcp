@@ -60,6 +60,9 @@ export default function NewsMcpAppMode() {
   }, [currentQuery, hostData?.query, pagedQuery, pagedToolResult, toolResult]);
   const currentData = useMemo(() => getStructuredContent(currentResult), [currentResult]);
 
+  const justification = toolInputs?.justification;
+  const freshness = toolInputs?.freshness;
+
   const handleLoadPage = useCallback(async (offset: number) => {
     if (!currentData)
       return;
@@ -72,6 +75,8 @@ export default function NewsMcpAppMode() {
           query: currentData.query,
           count: currentData.pageSize ?? currentData.count ?? 10,
           offset,
+          ...(typeof justification === 'string' ? { justification } : {}),
+          ...(typeof freshness === 'string' ? { freshness } : {}),
         },
       });
       setPagedToolResult(result as ToolResult);
@@ -83,7 +88,7 @@ export default function NewsMcpAppMode() {
     finally {
       setIsLoading(false);
     }
-  }, [callServerTool, currentData]);
+  }, [callServerTool, currentData, freshness, justification]);
 
   const handleContextChange = useCallback((articles: ContextArticle[]) => {
     setContextArticles(articles);

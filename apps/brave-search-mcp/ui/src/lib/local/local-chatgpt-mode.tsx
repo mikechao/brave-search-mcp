@@ -18,7 +18,8 @@ export default function LocalChatGPTMode() {
   useOpenAiAppTheme();
 
   // Access tool input (arguments) for loading state detection
-  const toolInput = useToolInput() as { query?: string } | null;
+  const toolInput = useToolInput() as { query?: string; justification?: string } | null;
+  const justification = toolInput?.justification;
 
   // Access tool output (content) and metadata (_meta) separately
   const rawOutput = useToolOutput() as any;
@@ -57,6 +58,7 @@ export default function LocalChatGPTMode() {
         query: currentData.query,
         count: currentData.pageSize ?? currentData.count ?? 10,
         offset,
+        ...(typeof justification === 'string' ? { justification } : {}),
       });
       const newData = extractToolStructuredContent<LocalSearchData>(result);
 
@@ -70,7 +72,7 @@ export default function LocalChatGPTMode() {
     finally {
       setIsLoading(false);
     }
-  }, [callTool, currentData, setIsLoading, setPagedOutput]);
+  }, [callTool, currentData, justification, setIsLoading, setPagedOutput]);
 
   // Context selection handler - updates widgetState for model access
   const handleContextChange = useCallback((places: ContextPlace[]) => {

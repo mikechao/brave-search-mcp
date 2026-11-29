@@ -15,8 +15,7 @@ export default defineConfig({
   splitting: false,
   dts: false,
   shims: true,
-  noExternal: [/^(?!zod(?:\/.*)?$).+/],
-  external: [/^zod(?:\/.*)?$/],
+  noExternal: [/.+/],
   banner: {
     js: 'import { createRequire as __createRequire } from "module";\nconst require = __createRequire(import.meta.url);',
   },

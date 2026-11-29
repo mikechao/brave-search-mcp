@@ -16,6 +16,7 @@ AGENTS.md
 CHANGELOG.md
 components.json
 package.json
+node_modules/
 test/
 coverage/
 vitest.config.ts

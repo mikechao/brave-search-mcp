@@ -73,19 +73,11 @@ export default function ImageMcpAppMode() {
   const [contextImages, setContextImages] = useState<ContextImage[]>([]);
   const imageContentCacheRef = useRef<Record<string, { data: string; mimeType: string }>>({});
   const contextUpdateSequenceRef = useRef(0);
-  const contextImagesRef = useRef(contextImages);
-  contextImagesRef.current = contextImages;
 
   const handleContextChange = useCallback(async (images: ContextImage[]) => {
-    const previousImages = contextImagesRef.current;
     if (!app)
       return;
     const sequence = ++contextUpdateSequenceRef.current;
-    const isRemoveOrNoOp = images.length <= previousImages.length;
-
-    if (isRemoveOrNoOp) {
-      setContextImages(images);
-    }
 
     const contentText = images.length > 0
       ? images
@@ -162,7 +154,7 @@ export default function ImageMcpAppMode() {
       });
     }
 
-    if (!isRemoveOrNoOp && sequence === contextUpdateSequenceRef.current) {
+    if (sequence === contextUpdateSequenceRef.current) {
       setContextImages(images);
     }
   }, [app]);

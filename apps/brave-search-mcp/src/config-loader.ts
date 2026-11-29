@@ -61,9 +61,14 @@ export function createDefaultFeatureConfig(): FeatureConfig {
   };
 }
 
-export function resolveRuntimeConfig(env: NodeJS.ProcessEnv): FeatureConfig {
+export function resolveRuntimeConfig(env: NodeJS.ProcessEnv, isHttp: boolean = true): FeatureConfig {
+  const auth = isHttp ? validateResolvedAuthConfig(buildHttpAuthConfigFromEnv(env)) : {};
+  const callerId = normalizeOptionalString(env.BRAVE_MCP_CALLER_ID);
+  if (callerId)
+    auth.callerId = callerId;
+
   return {
-    auth: validateResolvedAuthConfig(buildAuthConfigFromEnv(env)),
+    auth,
     audit: {
       enabled: parseEnvBoolean(env.BRAVE_MCP_AUDIT_LOG),
       logRaw: parseEnvBoolean(env.BRAVE_MCP_AUDIT_LOG_RAW),
@@ -82,18 +87,22 @@ export function resolveRuntimeConfig(env: NodeJS.ProcessEnv): FeatureConfig {
   };
 }
 
-function buildAuthConfigFromEnv(env: NodeJS.ProcessEnv): AuthConfig {
+export function validateTransportGuardrailConfig(guardrail: GuardrailConfigResolved, isHttp: boolean): void {
+  if (isHttp && guardrail.requestLimit !== undefined)
+    throw new Error('Config error: BRAVE_MCP_REQUEST_LIMIT is supported only in stdio mode');
+}
+
+function buildHttpAuthConfigFromEnv(env: NodeJS.ProcessEnv): AuthConfig {
   const auth: AuthConfig = {};
   const httpApiKey = env.BRAVE_MCP_HTTP_API_KEY;
   const requireAuth = parseOptionalEnvBoolean(env.BRAVE_MCP_REQUIRE_AUTH);
-  const callerId = normalizeOptionalString(env.BRAVE_MCP_CALLER_ID);
   const jwksUri = normalizeOptionalString(env.BRAVE_MCP_JWKS_URI);
   const jwtAudience = normalizeOptionalString(env.BRAVE_MCP_AUTH_AUDIENCE);
   const clockSkewSeconds = parseEnvJwtClockSkewSeconds(env.BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS);
   const oauthIssuer = normalizeOptionalString(env.BRAVE_MCP_OAUTH_ISSUER);
   const oauthAudience = normalizeOptionalString(env.BRAVE_MCP_OAUTH_AUDIENCE);
-  const oauthClientId = normalizeOptionalString(env.BRAVE_MCP_OAUTH_CLIENT_ID);
-  const oauthClientSecret = normalizeOptionalString(env.BRAVE_MCP_OAUTH_CLIENT_SECRET);
+  const oauthClientId = env.BRAVE_MCP_OAUTH_CLIENT_ID || undefined;
+  const oauthClientSecret = env.BRAVE_MCP_OAUTH_CLIENT_SECRET || undefined;
   const oauthVerifyStrategy = parseOptionalVerifyStrategy(env.BRAVE_MCP_OAUTH_VERIFY_STRATEGY);
   const oauthResourceUrl = validateOptionalString(env.BRAVE_MCP_OAUTH_RESOURCE_URL, 'BRAVE_MCP_OAUTH_RESOURCE_URL');
   const oauthRequiredScopes = validateOptionalString(env.BRAVE_MCP_OAUTH_REQUIRED_SCOPES, 'BRAVE_MCP_OAUTH_REQUIRED_SCOPES')
@@ -104,8 +113,6 @@ function buildAuthConfigFromEnv(env: NodeJS.ProcessEnv): AuthConfig {
     auth.httpApiKey = httpApiKey;
   if (requireAuth !== undefined)
     auth.requireAuth = requireAuth;
-  if (callerId)
-    auth.callerId = callerId;
   if (jwksUri || jwtAudience || clockSkewSeconds !== undefined) {
     if (!jwksUri)
       throw new Error('Config error: auth.jwt.jwksUri is required when JWT auth env vars are set');

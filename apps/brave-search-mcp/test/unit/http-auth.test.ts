@@ -243,6 +243,30 @@ describe('authentication on /mcp', () => {
     expect(challenge.headers.get('www-authenticate')).toContain(`resource_metadata="${canonicalMetadataUrl.href}"`);
   });
 
+  it('serves both canonical metadata paths for an IPv6 loopback issuer', async () => {
+    const issuer = 'http://[::1]:4020';
+    const fetchFixture = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === issuer + OAUTH_FIXTURE_DISCOVERY_PATH)
+        return Response.json(buildOAuthAuthorizationServerMetadata({ issuer }));
+      return fetchFixture(input, init);
+    });
+
+    const fetchRequest = await startHttp({ oauth: { ...canonicalOAuth, issuer } });
+    const challenge = await fetchRequest(new Request(mcpUrl, { method: 'POST', headers: requestHeaders() }));
+    expect(challenge.status).toBe(401);
+    expect(challenge.headers.get('www-authenticate')).toContain(`resource_metadata="${canonicalMetadataUrl.href}"`);
+
+    for (const url of [metadataUrl, canonicalMetadataUrl]) {
+      const response = await fetchRequest(new Request(url, { headers: requestHeaders() }));
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({
+        resource: mcpUrl.href,
+        authorization_servers: [issuer],
+      });
+    }
+  });
+
   it('validates JWT resource and expiry before enforcing optional scopes', async () => {
     vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     const fetchRequest = await startHttp({ oauth: { ...canonicalOAuth, requiredScopes: ['search:read', 'tools:list'] } });
@@ -338,11 +362,13 @@ describe('authentication on /mcp', () => {
     expect(braveSearch.webSearch).not.toHaveBeenCalled();
   });
 
-  it('preserves an unscoped legacy OAuth configuration without an audience', async () => {
+  it('enforces the expected audience for unscoped OAuth with root discovery', async () => {
     vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    const fetchRequest = await startHttp({ oauth: { issuer: OAUTH_FIXTURE_ISSUER } });
-    const token = await createOAuthAccessToken({ audience: 'legacy-audience', scope: '' });
-    await expect(callSearch(fetchRequest, `Bearer ${token}`)).resolves.not.toMatchObject({ isError: true });
+    const fetchRequest = await startHttp({ oauth });
+    const wrongAudienceToken = await createOAuthAccessToken({ audience: 'other-service', scope: '' });
+    await expect(callSearch(fetchRequest, `Bearer ${wrongAudienceToken}`)).rejects.toMatchObject({ status: 401 });
+    const validToken = await createOAuthAccessToken({ scope: '' });
+    await expect(callSearch(fetchRequest, `Bearer ${validToken}`)).resolves.not.toMatchObject({ isError: true });
     expect(braveSearch.webSearch).toHaveBeenCalledTimes(1);
   });
 
@@ -602,6 +628,33 @@ describe('authentication on /mcp', () => {
     expect(braveSearch.webSearch).not.toHaveBeenCalled();
   });
 
+  it('bounds introspection through body parsing and accepts a later request after recovery', async () => {
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const fetchRequest = await startHttp({ oauth: oauthIntrospection });
+    const fixtureFetch = globalThis.fetch;
+    const stalledBody = vi.fn(() => new Promise(() => {}));
+    let signal: AbortSignal | null | undefined;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === OAUTH_FIXTURE_INTROSPECTION_ENDPOINT && !signal) {
+        signal = init?.signal;
+        return { ok: true, json: stalledBody };
+      }
+      return fixtureFetch(input, init);
+    });
+    vi.useFakeTimers();
+    const headers = requestHeaders('Bearer fixture-active-token');
+    const pending = fetchRequest(new Request(mcpUrl, { method: 'POST', headers }));
+    await vi.waitFor(() => expect(stalledBody).toHaveBeenCalledOnce());
+    await vi.advanceTimersByTimeAsync(5_000);
+
+    const response = await pending;
+    expect(signal?.aborted).toBe(true);
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toEqual({ error: 'server_error', error_description: 'Internal Server Error' });
+    vi.useRealTimers();
+    await expect(callSearch(fetchRequest, 'Bearer fixture-active-token')).resolves.not.toMatchObject({ isError: true });
+  });
+
   it.each([
     { failure: 'times out', respond: () => Promise.reject(new DOMException('Fixture JWKS timeout', 'TimeoutError')) },
     { failure: 'returns 503', respond: async () => new Response('Fixture JWKS upstream error', { status: 503 }) },
@@ -609,6 +662,7 @@ describe('authentication on /mcp', () => {
   ])('returns a sanitized server error when a runtime JWKS request $failure', async ({ respond }) => {
     const token = await createJwtFixtureToken();
     const fetchRequest = await startHttp({ jwt });
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 600_001);
     jwks.mockImplementationOnce(respond);
 
     const response = await fetchRequest(new Request(mcpUrl, { method: 'POST', headers: requestHeaders(`Bearer ${token}`) }));

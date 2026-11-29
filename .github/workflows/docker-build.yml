@@ -32,16 +32,34 @@ jobs:
         working-directory: apps/brave-search-mcp
       - name: Build Docker image
         run: docker build -t brave-search-mcp:test -f apps/brave-search-mcp/Dockerfile .
-      - name: Verify .dockerignore excludes workspace node_modules
+      - name: Verify the runtime image contains the bundled server
+        run: |
+          set -euo pipefail
+          docker run --rm --entrypoint sh brave-search-mcp:test -ec '
+            test -f dist/index.js
+            test -f dist/ui/src/lib/web/mcp-app.html
+            test ! -e /app/package.json
+            test ! -e /app/node_modules
+            test ! -e src
+          '
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"docker-smoke","version":"1.0.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}' |
+            timeout 20s docker run --rm -i -e BRAVE_API_KEY=fixture brave-search-mcp:test |
+            jq -e '.result.tools | any(.name == "brave_web_search")'
+      - name: Verify .dockerignore excludes dependencies and local credentials
         run: |
           set -euo pipefail
           tmpdir="$(mktemp -d)"
           trap 'rm -rf "$tmpdir"' EXIT
           context="$tmpdir/context"
           modules=(node_modules apps/brave-search-mcp/node_modules packages/brave-search/node_modules)
+          credentials=(.env .env.local .vercel/.env.production.local apps/brave-search-mcp/.env apps/brave-search-mcp/.env.local apps/brave-search-mcp/.vercel/.env.production.local)
           for path in "${modules[@]}"; do
             mkdir -p "$context/$path"
             touch "$context/$path/.modules.yaml"
+          done
+          for path in "${credentials[@]}"; do
+            mkdir -p "$(dirname "$context/$path")"
+            touch "$context/$path"
           done
           cp .dockerignore "$context/.dockerignore"
           touch "$context/package.json"
@@ -52,7 +70,7 @@ jobs:
           DOCKERFILE
 
           test -f "$tmpdir/output/package.json"
-          for path in "${modules[@]}"; do
+          for path in "${modules[@]}" "${credentials[@]}"; do
             if [ -e "$tmpdir/output/$path" ]; then
               echo "$path was included in the Docker build context" >&2
               exit 1

@@ -9,8 +9,9 @@ const mockState = vi.hoisted(() => {
   };
 });
 
-vi.mock('../../src/config-loader.js', () => {
+vi.mock(import('../../src/config-loader.js'), async (importOriginal) => {
   return {
+    ...await importOriginal(),
     resolveRuntimeConfig: mockState.resolveRuntimeConfigMock,
   };
 });
@@ -62,6 +63,7 @@ describe('index entrypoint', () => {
     process.argv = [...originalArgv];
     process.env.BRAVE_API_KEY = originalApiKey;
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   it('passes the server factory, HTTP flag, and HTTP allowlists to startServer', async () => {
@@ -83,7 +85,7 @@ describe('index entrypoint', () => {
 
     await importIndexModule();
 
-    expect(mockState.resolveRuntimeConfigMock).toHaveBeenCalledWith(process.env);
+    expect(mockState.resolveRuntimeConfigMock).toHaveBeenCalledWith(process.env, true);
     expect(mockState.startServerMock).toHaveBeenCalledTimes(1);
     expect(capturedHttpFlag).toBe(true);
     expect(capturedOptions).toEqual({ ...featureConfig.server, auth: featureConfig.auth });
@@ -157,14 +159,12 @@ describe('index entrypoint', () => {
 
   it('warns in stdio mode when HTTP auth config is present', async () => {
     const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    mockState.resolveRuntimeConfigMock.mockReturnValue({
-      ...createFeatureConfig(),
-      auth: { requireAuth: true, jwt: { jwksUri: 'https://idp.example.com/.well-known/jwks.json' } },
-    });
+    vi.stubEnv('BRAVE_MCP_OAUTH_ISSUER', 'https://idp.example.com');
 
     await importIndexModule();
 
     expect(consoleWarnSpy).toHaveBeenCalledWith('Warning: HTTP auth configuration is ignored in stdio mode');
+    expect(mockState.resolveRuntimeConfigMock).toHaveBeenCalledWith(process.env, false);
     expect(mockState.startServerMock).toHaveBeenCalledTimes(1);
   });
 

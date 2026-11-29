@@ -19,6 +19,7 @@ interface PendingPipAttempt {
 export interface VideoSearchAppProps extends WidgetProps {
   /** Callback to load a different page of results */
   onLoadPage?: (offset: number) => Promise<void>;
+  pageLoadError?: string;
   /** Whether a page load is in progress */
   isLoading?: boolean;
   /** Whether the initial search is in progress (tool invoked but no result yet) */
@@ -41,6 +42,7 @@ export default function VideoSearchApp({
   displayMode,
   requestDisplayMode,
   onLoadPage,
+  pageLoadError,
   isLoading: externalIsLoading,
   isInitialLoading,
   loadingQuery,
@@ -271,7 +273,7 @@ export default function VideoSearchApp({
         brandSub="Video Search"
         query={data?.query}
         countLabel={`${returnedCount}/${pageSize} videos`}
-        error={error}
+        error={error ?? pageLoadError}
         isInitialLoading={isInitialLoading}
         loadingQuery={loadingQuery}
         hasData={hasData}

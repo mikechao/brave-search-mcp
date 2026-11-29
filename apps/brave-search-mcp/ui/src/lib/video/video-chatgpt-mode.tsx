@@ -18,7 +18,9 @@ export default function VideoChatGPTMode() {
   useOpenAiAppTheme();
 
   // Access tool input (arguments) for loading state detection
-  const toolInput = useToolInput() as { query?: string } | null;
+  const toolInput = useToolInput() as { query?: string; justification?: string; freshness?: string } | null;
+  const justification = toolInput?.justification;
+  const freshness = toolInput?.freshness;
 
   // Access tool output (content) and metadata (_meta) separately
   const rawOutput = useToolOutput() as any;
@@ -58,6 +60,8 @@ export default function VideoChatGPTMode() {
         query: currentData.query,
         count: currentData.pageSize ?? currentData.count ?? 10,
         offset,
+        ...(typeof justification === 'string' ? { justification } : {}),
+        ...(typeof freshness === 'string' ? { freshness } : {}),
       });
       const newData = extractToolStructuredContent<VideoSearchData>(result);
 
@@ -71,7 +75,7 @@ export default function VideoChatGPTMode() {
     finally {
       setIsLoading(false);
     }
-  }, [callTool, currentData, setIsLoading, setPagedOutput]);
+  }, [callTool, currentData, freshness, justification, setIsLoading, setPagedOutput]);
 
   // Context selection handler - updates widgetState for model access
   const handleContextChange = useCallback((videos: ContextVideo[]) => {

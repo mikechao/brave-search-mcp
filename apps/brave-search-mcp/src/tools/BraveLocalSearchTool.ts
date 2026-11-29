@@ -114,6 +114,7 @@ export class BraveLocalSearchTool {
     return executeTool({
       toolName: this.name,
       input,
+      outputSchema: this.isUI ? undefined : this.outputSchema,
       executeCore: value => this.executeCore(value),
       buildErrorResult: (value, error) => buildToolErrorResult(
         this.name,
@@ -179,15 +180,23 @@ export class BraveLocalSearchTool {
         offset: 0,
         items: [],
         returnedCount: webFallbackItems.length,
-        moreResultsAvailable: parsedWebResult.data?.moreResultsAvailable ?? (this.isUI ? false : undefined),
+        moreResultsAvailable: false,
         extra: {
           webFallbackItems,
           fallbackToWeb: true,
           ...(fallbackError ? { error: fallbackError } : {}),
         },
       });
-      if (this.isUI)
-        return { ...webResult, _meta: { ...webResult._meta, structuredContent: localPayload } };
+      if (this.isUI) {
+        const widgetText = webFallbackItems.length
+          ? `No local results found for "${query}". Web results are displayed in the widget. Ask the user to share any result they want to discuss.`
+          : `No results found for "${query}"`;
+        return {
+          ...webResult,
+          content: webResult.isError ? webResult.content : [{ type: 'text', text: widgetText }],
+          _meta: { ...webResult._meta, structuredContent: localPayload },
+        };
+      }
       return buildSearchToolResult(localPayload);
     }
 

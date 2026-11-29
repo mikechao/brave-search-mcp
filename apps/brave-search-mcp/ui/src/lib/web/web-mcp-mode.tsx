@@ -30,6 +30,9 @@ export default function WebMcpAppMode() {
     : toolResult;
   const currentData = (currentResult?._meta?.structuredContent ?? currentResult?.structuredContent) as WebSearchData | undefined;
 
+  const justification = toolInputs?.justification;
+  const freshness = toolInputs?.freshness;
+
   const handleLoadPage = useCallback(async (offset: number) => {
     if (!currentData)
       return;
@@ -42,6 +45,8 @@ export default function WebMcpAppMode() {
           query: currentData.query,
           count: currentData.pageSize ?? currentData.count ?? 10,
           offset,
+          ...(typeof justification === 'string' ? { justification } : {}),
+          ...(typeof freshness === 'string' ? { freshness } : {}),
         },
       });
       setPagedToolResult(result as ToolResult);
@@ -53,7 +58,7 @@ export default function WebMcpAppMode() {
     finally {
       setIsLoading(false);
     }
-  }, [callServerTool, currentData]);
+  }, [callServerTool, currentData, freshness, justification]);
 
   if (error) {
     return (

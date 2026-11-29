@@ -1,9 +1,11 @@
 import type { AuthConfig } from '../config-loader.js';
+import { parseAuthProviderUrl } from './provider-url.js';
 
 export type OAuthAuthConfig = NonNullable<AuthConfig['oauth']>;
 
 export interface OAuthResourceSettings {
-  audience?: string | string[];
+  audience: string | string[];
+  issuerUrl: URL;
   expectedResource?: URL;
   resourceUrl?: URL;
   requiredScopes?: string[];
@@ -22,7 +24,7 @@ export function resolveOAuthResourceSettings(config: OAuthAuthConfig): OAuthReso
   const configuredAudience = config.audience?.trim() || undefined;
   const urlAudience = configuredAudience === undefined || /^https?:/i.test(configuredAudience) || configuredAudience.includes('://');
   const expectedResource = urlAudience ? resourceUrl : undefined;
-  let audience: OAuthResourceSettings['audience'] = configuredAudience;
+  let audience: OAuthResourceSettings['audience'] | undefined = configuredAudience;
   if (expectedResource) {
     const canonicalAudience = expectedResource.href;
     audience = canonicalAudience;
@@ -34,17 +36,14 @@ export function resolveOAuthResourceSettings(config: OAuthAuthConfig): OAuthReso
     }
   }
 
-  if (requiredScopes && !audience)
-    throw new Error('Config error: auth.oauth.requiredScopes requires auth.oauth.audience or auth.oauth.resourceUrl');
+  if (!audience)
+    throw new Error('Config error: OAuth requires auth.oauth.audience (BRAVE_MCP_OAUTH_AUDIENCE) or auth.oauth.resourceUrl (BRAVE_MCP_OAUTH_RESOURCE_URL)');
 
-  if (resourceUrl || requiredScopes) {
-    const issuer = URL.canParse(config.issuer) ? new URL(config.issuer) : undefined;
-    const loopback = issuer?.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(issuer.hostname);
-    if (!issuer || (issuer.protocol !== 'https:' && !loopback) || issuer.username || issuer.password || /[?#]/.test(issuer.href))
-      throw new Error('Config error: auth.oauth.issuer must be an HTTPS issuer URL for OAuth resource discovery or scopes (HTTP loopback is allowed)');
-  }
+  const issuerUrl = parseAuthProviderUrl(config.issuer, 'Config error: auth.oauth.issuer', true);
+  if (issuerUrl.href.includes('?'))
+    throw new Error('Config error: auth.oauth.issuer must be an issuer URL without a query');
 
-  return { audience, expectedResource, resourceUrl, requiredScopes };
+  return { audience, issuerUrl, expectedResource, resourceUrl, requiredScopes };
 }
 
 function parseResourceUrl(value: string): URL {

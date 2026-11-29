@@ -138,18 +138,26 @@ describe('auditLoggingInterceptor', () => {
     stderrSpy.mockRestore();
   });
 
-  it('records normalized error text for executeCore failures', async () => {
-    const interceptor = new AuditLoggingInterceptor({ auditLoggingEnabled: true, logRawInputs: false, requireJustification: false });
+  it.each([false, true])('records raw error text only when enabled (logRawInputs: %s)', async (logRawInputs) => {
+    const interceptor = new AuditLoggingInterceptor({ auditLoggingEnabled: true, logRawInputs, requireJustification: false });
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
 
     await interceptor.after(makeAfterContext({
       outcome: 'error',
-      errorMessage: 'upstream timeout',
+      input: Object.freeze({ query: 'private search' }),
+      errorMessage: 'Provider rejected private search',
     }));
 
     const event = JSON.parse(String(stderrSpy.mock.calls[0][0]));
     expect(event.outcome).toBe('error');
-    expect(event.errorMessage).toBe('upstream timeout');
+    expect(event.errorCode).toBe('TOOL_EXECUTION_ERROR');
+    if (logRawInputs) {
+      expect(event.errorMessage).toBe('Provider rejected private search');
+    }
+    else {
+      expect(event).not.toHaveProperty('errorMessage');
+      expect(String(stderrSpy.mock.calls[0][0])).not.toContain('private search');
+    }
     stderrSpy.mockRestore();
   });
 

@@ -1,10 +1,11 @@
 import type { OAuthTokenVerifier } from '@modelcontextprotocol/server';
-import type { JSONWebKeySet } from 'jose';
 import type { OAuthAuthConfig, OAuthResourceSettings } from './oauth-settings.js';
 import { Buffer } from 'node:buffer';
 import { findAudience, invalidBearerToken, NON_EXPIRING_AUTH_DEADLINE, normalizeScopes } from './bearer-token.js';
-import { createJwksTokenVerifier, DEFAULT_CLOCK_SKEW_SECONDS } from './jwt-bearer.js';
+import { createJwksTokenVerifier, DEFAULT_CLOCK_SKEW_SECONDS, loadJsonWebKeySet } from './jwt-bearer.js';
 import { resolveOAuthResourceSettings } from './oauth-settings.js';
+import { withAuthProviderDeadline } from './provider-deadline.js';
+import { parseAuthProviderUrl } from './provider-url.js';
 
 type OAuthVerifyStrategy = NonNullable<OAuthAuthConfig['verifyStrategy']>;
 
@@ -38,12 +39,20 @@ export const OAUTH_PROTECTED_RESOURCE_METADATA_PATH = '/.well-known/oauth-protec
 export async function createOAuthAuthentication(oauthConfig: OAuthAuthConfig) {
   const settings = resolveOAuthResourceSettings(oauthConfig);
   const strictIssuer = !!(settings.resourceUrl || settings.requiredScopes);
-  const metadata = await loadAuthorizationServerMetadata(oauthConfig.issuer, strictIssuer);
-  const verifier = oauthConfig.verifyStrategy === 'introspect'
-    ? createIntrospectionTokenVerifier(oauthConfig, metadata, settings, strictIssuer)
-    : await createOAuthJwksTokenVerifier(oauthConfig.issuer, metadata, settings);
+  const verifier = await withAuthProviderDeadline(async (signal) => {
+    const metadata = await loadAuthorizationServerMetadata(oauthConfig.issuer, strictIssuer, signal);
+    return oauthConfig.verifyStrategy === 'introspect'
+      ? createIntrospectionTokenVerifier(oauthConfig, metadata, settings, strictIssuer)
+      : createOAuthJwksTokenVerifier(oauthConfig.issuer, metadata, settings, signal);
+  });
 
-  return { verifier, resourceUrl: settings.resourceUrl, expectedResource: settings.expectedResource, requiredScopes: settings.requiredScopes };
+  return {
+    verifier,
+    issuerUrl: settings.issuerUrl,
+    resourceUrl: settings.resourceUrl,
+    expectedResource: settings.expectedResource,
+    requiredScopes: settings.requiredScopes,
+  };
 }
 
 export function buildOAuthProtectedResourceMetadata(
@@ -67,6 +76,7 @@ async function createOAuthJwksTokenVerifier(
   issuer: string,
   metadata: AuthorizationServerMetadata,
   settings: OAuthResourceSettings,
+  signal: AbortSignal,
 ): Promise<OAuthTokenVerifier> {
   const jwksUri = metadata.jwks_uri;
   if (!jwksUri) {
@@ -75,8 +85,9 @@ async function createOAuthJwksTokenVerifier(
     );
   }
 
-  await loadJsonWebKeySet(jwksUri);
-  return createJwksTokenVerifier(jwksUri, DEFAULT_CLOCK_SKEW_SECONDS, {
+  const jwksUrl = parseAuthProviderUrl(jwksUri, 'OAuth auth startup error: jwks_uri', settings.issuerUrl.protocol === 'http:');
+  const keys = await loadJsonWebKeySet(jwksUrl, signal);
+  return createJwksTokenVerifier(jwksUrl, keys, DEFAULT_CLOCK_SKEW_SECONDS, {
     audience: settings.audience,
     issuer,
   }, settings.expectedResource);
@@ -94,6 +105,7 @@ function createIntrospectionTokenVerifier(
       `OAuth auth startup error: authorization server metadata for ${oauthConfig.issuer} did not include introspection_endpoint`,
     );
   }
+  const endpoint = parseAuthProviderUrl(introspectionEndpoint, 'OAuth auth startup error: introspection_endpoint', false);
 
   if (!oauthConfig.clientId) {
     throw new Error(
@@ -124,18 +136,22 @@ function createIntrospectionTokenVerifier(
         params.set('client_secret', clientSecret);
       }
       else {
-        headers.authorization = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
+        const credentials = `${formEncode(clientId)}:${formEncode(clientSecret)}`;
+        headers.authorization = `Basic ${Buffer.from(credentials).toString('base64')}`;
       }
 
-      const response = await fetch(introspectionEndpoint, {
-        method: 'POST',
-        headers,
-        body: params.toString(),
+      const parsed: unknown = await withAuthProviderDeadline(async (signal) => {
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          redirect: 'error',
+          headers,
+          body: params.toString(),
+          signal,
+        });
+        if (!response.ok)
+          throw new Error(`Introspection endpoint returned HTTP ${response.status}`);
+        return response.json();
       });
-      if (!response.ok)
-        throw new Error(`Introspection endpoint returned HTTP ${response.status}`);
-
-      const parsed: unknown = await response.json();
       if (!isIntrospectionResponse(parsed) || typeof parsed.active !== 'boolean')
         throw new TypeError('Invalid introspection response');
       if (!parsed.active)
@@ -146,8 +162,8 @@ function createIntrospectionTokenVerifier(
         throw invalidBearerToken();
       if (strictIssuer && parsed.iss !== undefined && parsed.iss !== oauthConfig.issuer)
         throw invalidBearerToken();
-      const audience = settings.audience && findAudience(parsed.aud, settings.audience);
-      if (typeof parsed.sub !== 'string' || !parsed.sub || (settings.audience && !audience))
+      const audience = findAudience(parsed.aud, settings.audience);
+      if (typeof parsed.sub !== 'string' || !parsed.sub || !audience)
         throw invalidBearerToken();
 
       // Introspection accepts equality at the last whole second within tolerance.
@@ -163,13 +179,18 @@ function createIntrospectionTokenVerifier(
         clientId: parsed.sub,
         scopes: normalizeScopes(parsed.scope),
         expiresAt,
-        ...(settings.expectedResource && audience ? { resource: new URL(audience) } : {}),
+        ...(settings.expectedResource ? { resource: new URL(audience) } : {}),
       };
     },
   };
 }
 
-async function loadAuthorizationServerMetadata(issuer: string, strictIssuer: boolean): Promise<AuthorizationServerMetadata> {
+function formEncode(value: string): string {
+  // Serialize as a form value and drop the leading "=" from the empty key.
+  return new URLSearchParams([['', value]]).toString().slice(1);
+}
+
+async function loadAuthorizationServerMetadata(issuer: string, strictIssuer: boolean, signal: AbortSignal): Promise<AuthorizationServerMetadata> {
   const discoveryUrls = [
     buildIssuerWellKnownUrl(issuer, 'oauth-authorization-server'),
     buildIssuerWellKnownUrl(issuer, 'openid-configuration'),
@@ -178,7 +199,7 @@ async function loadAuthorizationServerMetadata(issuer: string, strictIssuer: boo
 
   for (const discoveryUrl of discoveryUrls) {
     try {
-      const metadata = await fetchAuthorizationServerMetadata(discoveryUrl);
+      const metadata = await fetchAuthorizationServerMetadata(discoveryUrl, signal);
       if (strictIssuer && metadata.issuer !== issuer)
         throw new Error('authorization server metadata must identify the configured issuer');
       if (metadata.issuer && normalizeIssuerUrl(metadata.issuer) !== normalizeIssuerUrl(issuer)) {
@@ -190,6 +211,8 @@ async function loadAuthorizationServerMetadata(issuer: string, strictIssuer: boo
     }
     catch (error) {
       errors.push(`${discoveryUrl}: ${formatError(error)}`);
+      if (signal.aborted)
+        break;
     }
   }
 
@@ -198,10 +221,10 @@ async function loadAuthorizationServerMetadata(issuer: string, strictIssuer: boo
   );
 }
 
-async function fetchAuthorizationServerMetadata(discoveryUrl: string): Promise<AuthorizationServerMetadata> {
+async function fetchAuthorizationServerMetadata(discoveryUrl: string, signal: AbortSignal): Promise<AuthorizationServerMetadata> {
   let response: Response;
   try {
-    response = await fetch(discoveryUrl);
+    response = await fetch(discoveryUrl, { redirect: 'error', signal });
   }
   catch (error) {
     throw new Error(`could not fetch metadata: ${formatError(error)}`);
@@ -220,32 +243,6 @@ async function fetchAuthorizationServerMetadata(discoveryUrl: string): Promise<A
 
   if (!isAuthorizationServerMetadata(parsed))
     throw new Error('metadata must be a JSON object');
-
-  return parsed;
-}
-
-async function loadJsonWebKeySet(jwksUri: string): Promise<JSONWebKeySet> {
-  let response: Response;
-  try {
-    response = await fetch(jwksUri);
-  }
-  catch (error) {
-    throw new Error(`could not fetch JWKS from ${jwksUri}: ${formatError(error)}`);
-  }
-
-  if (!response.ok)
-    throw new Error(`JWKS endpoint ${jwksUri} returned HTTP ${response.status}`);
-
-  let parsed: unknown;
-  try {
-    parsed = await response.json();
-  }
-  catch (error) {
-    throw new Error(`could not parse JWKS from ${jwksUri}: ${formatError(error)}`);
-  }
-
-  if (!isJsonWebKeySet(parsed))
-    throw new Error(`JWKS from ${jwksUri} must be an object with a keys array`);
 
   return parsed;
 }
@@ -281,13 +278,6 @@ function selectIntrospectionAuthMethod(
 
 function isAuthorizationServerMetadata(value: unknown): value is AuthorizationServerMetadata {
   return typeof value === 'object' && value !== null;
-}
-
-function isJsonWebKeySet(value: unknown): value is JSONWebKeySet {
-  return typeof value === 'object'
-    && value !== null
-    && 'keys' in value
-    && Array.isArray((value as { keys?: unknown }).keys);
 }
 
 function isIntrospectionResponse(value: unknown): value is IntrospectionResponseShape {

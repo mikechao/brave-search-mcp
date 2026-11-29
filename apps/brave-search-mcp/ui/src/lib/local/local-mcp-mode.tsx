@@ -30,6 +30,8 @@ export default function LocalMcpAppMode() {
     : toolResult;
   const currentData = (currentResult?._meta?.structuredContent ?? currentResult?.structuredContent) as LocalSearchData | undefined;
 
+  const justification = toolInputs?.justification;
+
   const handleLoadPage = useCallback(async (offset: number) => {
     if (!currentData)
       return;
@@ -42,6 +44,7 @@ export default function LocalMcpAppMode() {
           query: currentData.query,
           count: currentData.pageSize ?? currentData.count ?? 10,
           offset,
+          ...(typeof justification === 'string' ? { justification } : {}),
         },
       });
       setPagedToolResult(result as ToolResult);
@@ -53,7 +56,7 @@ export default function LocalMcpAppMode() {
     finally {
       setIsLoading(false);
     }
-  }, [callServerTool, currentData]);
+  }, [callServerTool, currentData, justification]);
 
   if (error) {
     return (

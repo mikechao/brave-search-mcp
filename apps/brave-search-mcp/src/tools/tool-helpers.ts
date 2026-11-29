@@ -149,6 +149,7 @@ export interface ToolInterceptor<TInput extends Record<string, unknown> = Record
 interface ExecuteToolOptions<TInput> {
   toolName: string;
   input: TInput;
+  outputSchema?: z.ZodType;
   executeCore: (input: TInput) => Promise<CallToolResult>;
   buildErrorResult?: (input: TInput, error: unknown) => CallToolResult;
   interceptors?: readonly ToolInterceptor[];
@@ -293,6 +294,7 @@ export function executeTool<TInput>(options: ExecuteToolOptions<TInput>): Promis
 async function executeToolWithContext<TInput>({
   toolName,
   input,
+  outputSchema,
   executeCore,
   buildErrorResult,
   interceptors,
@@ -357,7 +359,16 @@ async function executeToolWithContext<TInput>({
     }
 
     const toolResult = await executeCore(input);
-    await runAfterHooks('success');
+    if (toolResult.isError) {
+      errorMessage = toolResult.content.find(block => block.type === 'text')?.text;
+    }
+    else if (outputSchema) {
+      // The SDK validates output after the handler returns, so check it before auditing the outcome.
+      const parsed = await outputSchema.safeParseAsync(toolResult.structuredContent);
+      if (!parsed.success)
+        throw new Error(`Output validation error: Invalid structured content for tool ${toolName}: ${parsed.error.message}`);
+    }
+    await runAfterHooks(toolResult.isError ? 'error' : 'success');
     return toolResult;
   }
   catch (error) {

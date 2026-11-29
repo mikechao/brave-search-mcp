@@ -105,7 +105,7 @@ describe('braveLocalSearchTool', () => {
       pageSize: 4,
       returnedCount: 1,
       offset: 0,
-      moreResultsAvailable: true,
+      moreResultsAvailable: false,
       items: [],
       webFallbackItems: [{ title: 'Pizza Place', url: 'https://example.com/pizza', description: 'Pizza nearby', domain: '' }],
       fallbackToWeb: true,
@@ -133,7 +133,7 @@ describe('braveLocalSearchTool', () => {
     } as unknown as Awaited<ReturnType<BraveSearch['webSearch']>>);
 
     executeWebFallback.mockResolvedValue({
-      content: [{ type: 'text' as const, text: 'fallback content' }],
+      content: [{ type: 'text' as const, text: 'Click the + icon to share a result.' }],
       _meta: {
         structuredContent: {
           query: 'brunch',
@@ -141,7 +141,7 @@ describe('braveLocalSearchTool', () => {
           pageSize: 2,
           returnedCount: 1,
           offset: 0,
-          moreResultsAvailable: false,
+          moreResultsAvailable: true,
           items: [
             {
               title: 'Brunch Guide',
@@ -161,7 +161,7 @@ describe('braveLocalSearchTool', () => {
       offset: 0,
     });
 
-    expect(getFirstTextContent(result)).toBe('fallback content');
+    expect(getFirstTextContent(result)).toBe('No local results found for "brunch". Web results are displayed in the widget. Ask the user to share any result they want to discuss.');
     const structured = getMetaStructuredContent<LocalStructuredContent>(result);
     expect(structured).toEqual({
       query: 'brunch',
@@ -285,7 +285,7 @@ describe('braveLocalSearchTool', () => {
       offset: 0,
     });
 
-    expect(getFirstTextContent(result)).toBe('fallback content');
+    expect(getFirstTextContent(result)).toBe('No results found for "dim sum"');
     const structured = getMetaStructuredContent<LocalStructuredContent>(result);
     expect(structured).toEqual({
       query: 'dim sum',

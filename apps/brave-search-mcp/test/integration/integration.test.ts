@@ -4,10 +4,29 @@ import process from 'node:process';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
-import { OAUTH_FIXTURE_JWKS_PATH, startOAuthProviderStub } from '../helpers/oauth-fixtures.js';
+import { OAUTH_FIXTURE_AUDIENCE, OAUTH_FIXTURE_ISSUER, OAUTH_FIXTURE_JWKS_PATH, startOAuthProviderStub } from '../helpers/oauth-fixtures.js';
 import { connectStdio } from '../helpers/v2-stdio-client.js';
 
 const run = promisify(execFile);
+
+it.each([
+  { transport: 'default stdio', flags: [] },
+  { transport: 'explicit --stdio', flags: ['--stdio'] },
+])('starts $transport with inherited HTTP OAuth settings', async ({ flags }) => {
+  const client = await connectStdio({
+    command: process.execPath,
+    args: ['dist/index.js', ...flags],
+    env: { BRAVE_API_KEY: 'fixture-brave-key', BRAVE_MCP_OAUTH_ISSUER: OAUTH_FIXTURE_ISSUER },
+    stderr: 'ignore',
+  });
+  try {
+    const { tools } = await client.listTools();
+    expect(tools.map(tool => tool.name)).toContain(TOOL_NAMES.web);
+  }
+  finally {
+    await client.close();
+  }
+});
 
 it('exits before listening when HTTP auth is required without a configured mechanism', async () => {
   await expect(run(process.execPath, ['dist/index.js', '--http'], {
@@ -17,6 +36,33 @@ it('exits before listening when HTTP auth is required without a configured mecha
     code: 1,
     stdout: '',
     stderr: expect.stringContaining('BRAVE_MCP_REQUIRE_AUTH=true requires one of auth.httpApiKey, auth.jwt, or auth.oauth'),
+  });
+});
+
+it.each([
+  {
+    problem: 'OAuth has no expected audience',
+    env: { BRAVE_MCP_OAUTH_ISSUER: OAUTH_FIXTURE_ISSUER },
+    error: 'BRAVE_MCP_OAUTH_AUDIENCE',
+  },
+  {
+    problem: 'JWT auth has no expected audience',
+    env: { BRAVE_MCP_JWKS_URI: OAUTH_FIXTURE_ISSUER + OAUTH_FIXTURE_JWKS_PATH },
+    error: 'BRAVE_MCP_AUTH_AUDIENCE is required',
+  },
+  {
+    problem: 'a request cap is configured',
+    env: { BRAVE_MCP_REQUEST_LIMIT: '1', BRAVE_MCP_HTTP_API_KEY: 'fixture-http-key' },
+    error: 'BRAVE_MCP_REQUEST_LIMIT is supported only in stdio mode',
+  },
+])('exits before listening when $problem', async ({ env, error }) => {
+  await expect(run(process.execPath, ['dist/index.js', '--http'], {
+    env: { ...env, BRAVE_API_KEY: 'fixture-brave-key', PORT: '0' },
+    timeout: 3000,
+  })).rejects.toMatchObject({
+    code: 1,
+    stdout: '',
+    stderr: expect.stringContaining(error),
   });
 });
 
@@ -91,6 +137,7 @@ it('starts with OAuth when a lower-priority static key is invalid', async () => 
         BRAVE_API_KEY: 'fixture-brave-key',
         BRAVE_MCP_HTTP_API_KEY: key,
         BRAVE_MCP_OAUTH_ISSUER: provider.issuer,
+        BRAVE_MCP_OAUTH_AUDIENCE: OAUTH_FIXTURE_AUDIENCE,
         HOST: '127.0.0.1',
         PORT: '0',
       },
