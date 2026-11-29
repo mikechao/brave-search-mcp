@@ -135,16 +135,17 @@ export async function loadJsonWebKeySet(jwksUri: URL, signal: AbortSignal, error
     throw new Error(`${errorPrefix}JWKS from ${endpoint} must be an object with a keys array of objects`);
   }
 
-  const signingKeys = await Promise.all(jwks.keys.map(loadPublicSigningKey)).catch(() => {
+  const importedKeys = await Promise.all(jwks.keys.map(loadPublicSigningKey)).catch(() => {
     throw new Error(`${errorPrefix}JWKS from ${endpoint} must contain importable public signing keys`);
   });
-  if (!signingKeys.some(key => key !== undefined))
+  const signingKeys = jwks.keys.filter((_, index) => importedKeys[index] !== undefined);
+  if (!signingKeys.length)
     throw new Error(`${errorPrefix}JWKS from ${endpoint} must contain importable public signing keys`);
-  for (const key of signingKeys) {
+  for (const key of importedKeys) {
     if (key && 'modulusLength' in key.algorithm && (key.algorithm as RsaKeyAlgorithm).modulusLength < MIN_RSA_MODULUS_BITS)
       throw new Error(`${errorPrefix}JWKS from ${endpoint} contains an RSA signing key shorter than ${MIN_RSA_MODULUS_BITS} bits`);
   }
-  return jwks;
+  return { keys: signingKeys };
 }
 
 async function loadPublicSigningKey(jwk: JWK): Promise<CryptoKey | undefined> {

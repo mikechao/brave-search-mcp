@@ -803,6 +803,43 @@ describe('authentication on /mcp', () => {
     expect(braveSearch.webSearch).not.toHaveBeenCalled();
   });
 
+  it('excludes keys the runtime cannot import at OAuth JWKS startup and refresh', async () => {
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    const unavailableKey = { ...await exportJWK(publicKey), alg: 'RS256', kid: 'unavailable-key' };
+    const unavailableToken = await new SignJWT({ sub: 'fixture-user' })
+      .setProtectedHeader({ alg: 'RS256', kid: unavailableKey.kid, typ: 'at+jwt' })
+      .setIssuer(OAUTH_FIXTURE_ISSUER)
+      .setAudience(OAUTH_FIXTURE_AUDIENCE)
+      .setExpirationTime('5m')
+      .sign(privateKey);
+    const usableToken = await createJwtFixtureToken({ issuer: OAUTH_FIXTURE_ISSUER, omitKeyId: true, typ: 'at+jwt' });
+
+    const importKey = crypto.subtle.importKey.bind(crypto.subtle);
+    vi.spyOn(crypto.subtle, 'importKey').mockImplementation(async (...args) => {
+      const [, keyData] = args;
+      if ('kid' in keyData && keyData.kid === unavailableKey.kid)
+        throw new DOMException('Fixture key unavailable on this runtime', 'NotSupportedError');
+      return importKey(...args);
+    });
+    jwks.mockImplementation(async () => Response.json({ keys: [...jwtFixtureJwks.keys, unavailableKey] }));
+    const startupTime = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(startupTime);
+    const fetchRequest = await startHttp({ oauth });
+
+    for (const [index, elapsedMs] of [0, 30_001].entries()) {
+      now.mockReturnValue(startupTime + elapsedMs);
+      const response = await fetchRequest(new Request(mcpUrl, {
+        method: 'POST',
+        headers: requestHeaders(`Bearer ${unavailableToken}`),
+      }));
+      expect(response.status).toBe(401);
+      await expect(response.json()).resolves.toMatchObject({ error: 'invalid_token' });
+      await expect(callSearch(fetchRequest, `Bearer ${usableToken}`)).resolves.not.toMatchObject({ isError: true });
+      expect(jwks).toHaveBeenCalledTimes(index + 1);
+    }
+  });
+
   it.each([
     { mode: 'standalone JWT', auth: { jwt }, createToken: createJwtFixtureToken },
     { mode: 'OAuth JWKS', auth: { oauth }, createToken: createOAuthAccessToken },
