@@ -57,7 +57,16 @@ Use these steps to enable OAuth on an existing Vercel project. Run the commands 
 
 ### Configure your OAuth provider
 
-Register the public HTTPS `/mcp` URL on your production domain as the API resource and token audience. Grant your MCP client access to that resource. Copy the exact `issuer` value from your provider’s discovery document, including any trailing slash. [OAuth settings](../README.md#http-authentication)
+Register your public production HTTPS `/mcp` URL as the OAuth resource and token audience. Copy the exact issuer URL for that resource, including any trailing slash. [OAuth settings](../README.md#http-authentication)
+
+#### Scalekit
+
+1. In Scalekit, go to **MCP Servers** and add your server. Enter your production `/mcp` URL in **Server URL**. Enable **Allow dynamic client registration** and save. Dynamic Client Registration (DCR) lets ChatGPT register its own OAuth client. [Scalekit MCP setup](https://docs.scalekit.com/authenticate/mcp/quickstart/)
+2. If your MCP server settings show **Resource bound issuer**, enable it. This setting appears in workspaces created before October 21, 2026. Reconnect any existing MCP clients after deployment so they get fresh access tokens with the resource-specific issuer. [Scalekit issuer migration](https://docs.scalekit.com/authenticate/mcp/migrate-to-2026-07-28-mcp-spec/)
+3. Open **Metadata JSON** and copy the URL in `authorization_servers`. Use the full resource-specific URL, including `/resources/` and the resource ID, as your issuer.
+4. Open **Clients → Create Client** and create a separate client for token introspection. Use **Client Credentials Flow** and clear **Authorization Code Grant Flow**. Copy the client ID and secret for Vercel. [Scalekit client setup](https://docs.scalekit.com/authenticate/mcp/managing-mcp-clients/)
+
+#### Auth0
 
 For Auth0, create a custom API with the `/mcp` URL as its **Identifier**. Choose the **RFC 9068** token profile and **RS256** signing. Under the tenant’s **Settings → Advanced**, enable **Resource Parameter Compatibility Profile** and **Include Issuer in Authorization Responses**. [Auth0 MCP setup](https://auth0.com/ai/docs/mcp/get-started/authorization-for-your-mcp-server)
 
@@ -65,10 +74,10 @@ For interactive sign-in, set **User-delegated Access** to **Per-app authorizatio
 
 ### Set the production variables and deploy
 
-Replace the example URLs with your issuer and production `/mcp` URL. Add the three OAuth settings to Production. Keep `BRAVE_API_KEY` and `ENABLE_EXPERIMENTAL_COREPACK=1` in Production for the search API and workspace build. [Vercel environment variables](https://vercel.com/docs/cli/env#extended-usage)
+Replace the example URLs with your exact issuer and production `/mcp` URL. Run these commands to configure OAuth and require authentication. Keep `BRAVE_API_KEY` and `ENABLE_EXPERIMENTAL_COREPACK=1` in Production for the search API and workspace build. [Vercel environment variables](https://vercel.com/docs/cli/env#extended-usage)
 
 ```sh
-oauth_issuer='https://your-tenant.us.auth0.com/'
+oauth_issuer='https://your-issuer.example.com'
 mcp_url='https://your-project.vercel.app/mcp'
 
 vercel env add BRAVE_MCP_OAUTH_ISSUER --environment production \
@@ -81,7 +90,21 @@ vercel env add BRAVE_MCP_REQUIRE_AUTH --environment production \
 
 If a variable already exists with the expected value, skip that command. To change a variable, use `vercel env update`. Vercel applies the new value to every environment the variable covers. [Update Vercel environment variables](https://vercel.com/docs/cli/env#updating-environment-variables)
 
-After all three variables are set, run `vercel deploy --prod` to apply them. Once the deployment is ready, existing bearer-key clients must sign in through OAuth. [Production deployments](https://vercel.com/docs/cli/deploy#prod) · [Authentication behavior](../README.md#http-authentication-responses)
+#### Add Scalekit introspection settings
+
+Set `BRAVE_MCP_OAUTH_VERIFY_STRATEGY` to `jwt-introspect` for Scalekit. The server checks the audience in the signed access token and asks Scalekit whether the token is active. Enter the introspection client ID and secret when the CLI prompts. [HTTP authentication settings](../README.md#http-authentication)
+
+```sh
+vercel env add BRAVE_MCP_OAUTH_VERIFY_STRATEGY --environment production \
+  --value jwt-introspect --type config --yes
+vercel env add BRAVE_MCP_OAUTH_CLIENT_ID --environment production --sensitive
+vercel env add BRAVE_MCP_OAUTH_CLIENT_SECRET --environment production \
+  --sensitive
+```
+
+#### Deploy to production
+
+Run `vercel deploy --prod` to apply the settings. Once the deployment is ready, connect your MCP client to the production `/mcp` URL and sign in. [Production deployments](https://vercel.com/docs/cli/deploy#prod)
 
 ### Verify OAuth in production
 
@@ -95,6 +118,18 @@ vercel curl "$mcp_origin/.well-known/oauth-protected-resource" -- --include
 ```
 
 Both metadata URLs should return HTTP `200` and list your production `/mcp` URL as `resource` and your issuer in `authorization_servers`. To verify sign-in, connect to that same URL with an MCP client that supports revision `2026-07-28`. Sign in and run `brave_web_search`.
+
+### Connect ChatGPT with Scalekit
+
+This configuration worked in production with ChatGPT and Brave News Search. Use the production URL from `mcp_url` in the CLI steps above.
+
+1. In ChatGPT, open **Add custom MCP server**. Enter your production `/mcp` URL in **Server URL** and select **OAuth** for **Authentication**.
+2. In **Advanced OAuth settings**, choose **Dynamic Client Registration (DCR)** as the **Registration method**. ChatGPT uses Scalekit’s discovered registration URL to create its OAuth client. Keep the introspection credentials in Vercel. [ChatGPT client registration](https://developers.openai.com/plugins/build/auth#client-registration)
+3. Under **OpenID support**, clear **OIDC enabled**. OpenID Connect (OIDC) lets ChatGPT fetch a verified email for workspace domain claiming. [OpenAI domain-claiming documentation](https://developers.openai.com/plugins/build/auth#support-workspace-domain-restrictions)
+4. Select **I understand and want to continue**, then click **Create as a plugin**. Sign in through Scalekit and approve access.
+5. For a smoke test, select the plugin in a chat and ask it to search the news. Confirm that ChatGPT uses Brave News Search and returns results.
+
+For release verification, run `brave_web_search` from ChatGPT on MCP revision `2026-07-28` against the tagged candidate. Verify rejection of the paired ID and refresh tokens on that deployment. [Release verification procedure](auth-behavior-matrix.md#verify-the-release-candidate)
 
 ## Verify a preview
 
