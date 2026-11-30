@@ -6,6 +6,9 @@ const REMOVED_JWT_SETTINGS = [
   'BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS',
 ];
 
+const OAUTH_VERIFY_STRATEGIES = ['jwks', 'introspect', 'jwt-introspect'] as const;
+type OAuthVerifyStrategy = typeof OAUTH_VERIFY_STRATEGIES[number];
+
 export interface AuthConfig {
   httpApiKey?: string;
   requireAuth?: boolean;
@@ -15,7 +18,7 @@ export interface AuthConfig {
     audience?: string;
     clientId?: string;
     clientSecret?: string;
-    verifyStrategy?: 'jwks' | 'introspect';
+    verifyStrategy?: OAuthVerifyStrategy;
     resourceUrl?: string;
     requiredScopes?: string[];
   };
@@ -148,15 +151,15 @@ function validateResolvedAuthConfig(auth: AuthConfig): AuthConfig {
     throw new Error('Config error: auth.oauth.clientId is required when auth.oauth.clientSecret is set');
   }
 
-  if (verifyStrategy === 'introspect') {
+  if (verifyStrategy !== 'jwks') {
     if (!auth.oauth.clientId) {
       throw new Error(
-        'Config error: auth.oauth.clientId is required when auth.oauth.verifyStrategy is "introspect"',
+        `Config error: auth.oauth.clientId is required when auth.oauth.verifyStrategy is "${verifyStrategy}"`,
       );
     }
     if (!auth.oauth.clientSecret) {
       throw new Error(
-        'Config error: auth.oauth.clientSecret is required when auth.oauth.verifyStrategy is "introspect"',
+        `Config error: auth.oauth.clientSecret is required when auth.oauth.verifyStrategy is "${verifyStrategy}"`,
       );
     }
   }
@@ -198,13 +201,14 @@ function parseEnvNonNegativeIntegerOrZero(value: string | undefined): number {
   return Number(value);
 }
 
-function parseOptionalVerifyStrategy(value: string | undefined): 'jwks' | 'introspect' | undefined {
+function parseOptionalVerifyStrategy(value: string | undefined): OAuthVerifyStrategy | undefined {
   const normalized = normalizeOptionalString(value);
   if (!normalized)
     return undefined;
-  if (normalized !== 'jwks' && normalized !== 'introspect')
-    throw new Error(`Config error: auth.oauth.verifyStrategy must be "jwks" or "introspect", got ${JSON.stringify(normalized)}`);
-  return normalized;
+  const strategy = OAUTH_VERIFY_STRATEGIES.find(strategy => strategy === normalized);
+  if (!strategy)
+    throw new Error(`Config error: auth.oauth.verifyStrategy must be "jwks", "introspect", or "jwt-introspect", got ${JSON.stringify(normalized)}`);
+  return strategy;
 }
 
 function validateOptionalString(value: string | undefined, name: string): string | undefined {

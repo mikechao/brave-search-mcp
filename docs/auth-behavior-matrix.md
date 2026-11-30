@@ -1,6 +1,6 @@
 # Authentication behavior for Brave Search MCP 3.0.0
 
-This draft defines the 3.0.0 release contract. HTTP supports a static bearer key or OAuth with a JSON Web Key Set (JWKS) or token introspection. Standalone HTTP and Vercel allow anonymous access when authentication is unconfigured and optional. Standard input/output (stdio) runs outside HTTP authentication.
+This draft defines the 3.0.0 release contract. HTTP supports a static bearer key or OAuth with a JSON Web Key Set (JWKS), token introspection, or both. Standalone HTTP and Vercel allow anonymous access when authentication is unconfigured and optional. Standard input/output (stdio) runs outside HTTP authentication.
 
 In 3.0.0, JSON Web Tokens (JWTs) are available as OAuth access tokens. HTTP rejects configuration for the removed standalone JWT mode. [Vercel handler](../apps/brave-search-mcp/src/vercel.ts) · [HTTP handler](../apps/brave-search-mcp/src/http-handler.ts)
 
@@ -14,7 +14,7 @@ Standalone HTTP initializes authentication before opening the listener. Vercel i
 | No mode configured and `BRAVE_MCP_REQUIRE_AUTH=true` | Startup fails. | Initialization fails with a sanitized `500`. |
 | `BRAVE_MCP_REQUIRE_AUTH` has a value other than `true` or `false` after trimming and case-insensitive comparison | Startup fails. | Initialization fails with a sanitized `500`. |
 | Static key only, via `BRAVE_MCP_HTTP_API_KEY` | Starts with a valid key. An empty key, whitespace, commas, or characters invalid in HTTP headers cause startup to fail. | Same checks at initialization. Invalid configuration yields a sanitized `500`. |
-| OAuth configured | Selects OAuth. An unset or blank `BRAVE_MCP_OAUTH_VERIFY_STRATEGY` defaults to `jwks`. The other supported value is `introspect`. Invalid configuration or provider discovery failure stops startup. | Same selection and validation at initialization. Failure yields a sanitized `500`. |
+| OAuth configured | Selects OAuth. An unset or blank `BRAVE_MCP_OAUTH_VERIFY_STRATEGY` defaults to `jwks`. Supported alternatives are `introspect` and `jwt-introspect`. Invalid configuration or provider discovery failure stops startup. | Same selection and validation at initialization. Failure yields a sanitized `500`. |
 | OAuth and a static key configured | Selects OAuth and warns that it ignores the static key. An OAuth startup or request failure uses the OAuth outcome, with no fallback. | Same precedence and request behavior. |
 | Any removed standalone JWT setting is present | Startup fails and names the obsolete setting. | Initialization fails with a sanitized `500`. Server diagnostics name the obsolete setting. |
 
@@ -73,7 +73,7 @@ Check every explicit `alg` for nonempty, visible ASCII before deciding whether i
 
 At initialization, require a direct HTTPS introspection endpoint from provider metadata and a configured client ID and secret. Use `client_secret_basic` if the provider advertises it or omits the method list. Otherwise, use `client_secret_post` when advertised. A malformed list or a list containing neither method fails initialization. Introspection starts during request verification and can handle opaque tokens or JWTs.
 
-Use an endpoint and credentials that report only access tokens as active. The server relies on the provider for that distinction. Verify the configuration with a still-valid refresh token from the same client and grant as a working access token. [OAuth token introspection](https://www.rfc-editor.org/rfc/rfc7662.html#section-2.2)
+Use an endpoint and credentials that report only access tokens as active. The server relies on the provider for that distinction. Start with a working access token. Test an unexpired ID token from the same provider and client and a refresh token from the same client and grant that is still usable at the time of the test. Follow the [release verification procedure](#verify-the-release-candidate). [OAuth token introspection](https://www.rfc-editor.org/rfc/rfc7662.html#section-2.2)
 
 Check the provider response in the order below. The first failure determines the response.
 
@@ -94,17 +94,21 @@ For scope checks, accept a whitespace-separated string or an array of strings. I
 
 Every request that reaches introspection checks the provider again, even when the previous response included `exp`. The next result determines access after revocation, a scope change, or outage recovery. Reload the application to discover a changed endpoint or auth method, or to apply new client credentials.
 
+### Verify signed JWTs and check their activity
+
+`jwt-introspect` requires the JWKS and introspection endpoints at startup. Verify the JWT signature, issuer, audience, subject, and time claims before contacting introspection. The JWT can omit `typ` or provide a string such as `JWT` because the configured introspection endpoint must report only access tokens as active. The signed JWT supplies the audience and caller identity. Apply both expiry limits when the introspection response includes `exp`. When the response includes `scope`, grant only scopes present in both sources. Invalid JWTs and inactive tokens return `401 invalid_token`.
+
 ## Verify the release candidate
 
 Verify that standalone HTTP and Vercel allow anonymous MCP requests when only blank optional OAuth settings are present and `BRAVE_MCP_REQUIRE_AUTH` is unset or `false`. Verify that a partial OAuth configuration and every removed standalone JWT setting fail HTTP initialization even alongside a static key. Verify that stdio starts and warns when it inherits those settings.
 
 Run the same key fixtures at OAuth JWKS startup and during refresh. At the exact ten-minute cache boundary, a failed refresh returns a sanitized `500` for a known key and the next request can retry. For a failed refresh while the cache is fresh, verify that known keys still work and that a new key works on the first retry after the provider recovers.
 
-Review the contract and implementation with an independent reviewer. Release requires zero open auth P1 or P2 findings and passing checks on one fixed candidate. The publish workflow requires stdio, static bearer, OAuth JWKS, and OAuth introspection checks on the versioned npm tarball, unpacked MCP bundle, and Docker image. The introspection fixture accepts an active access token over HTTPS and reports the refresh token as inactive. The packaged server must reject the refresh token with `401`. Publication and MCP bundle upload also require recorded Vercel and ChatGPT results for the tagged commit.
+Review the contract and implementation with an independent reviewer. Release requires zero open auth P1 or P2 findings and passing checks on one fixed candidate. The publish workflow requires stdio, static bearer, OAuth JWKS, and both OAuth introspection strategies on the versioned npm tarball, unpacked MCP bundle, and Docker image. The default integration suite runs the HTTP smoke checks against the built CLI using a test-only loopback TLS fixture. The checks verify that ordinary introspection rejects the refresh token and that JWT introspection accepts a signed token whose introspection response omits the audience, then rejects the same token once the provider reports it inactive. Publication and MCP bundle upload also require recorded Vercel and ChatGPT results for the tagged commit.
 
 Deploy the same commit to Vercel and verify public discovery, the auth challenge, and an authenticated request. On ChatGPT.com, add a hosted HTTPS `/mcp` endpoint for that commit. Sign in with one real provider and run `brave_web_search`. Confirm that the successful tool request uses `MCP-Protocol-Version: 2026-07-28`. [Vercel verification guide](vercel.md) · [OpenAI OAuth guide](https://developers.openai.com/plugins/build/auth)
 
-If the hosted deployment uses introspection, obtain an access token and refresh token from the same client and grant. Use the access token for a successful MCP request. Before using or rotating the refresh token, present it to `/mcp` on the test deployment. Confirm that the configured introspection endpoint returns `active: false` with the deployment’s credentials and that `/mcp` returns `401 invalid_token`. Confirm that the refresh token was still valid when tested, for example by exchanging it successfully immediately afterward. Record redacted evidence for each result.
+If the hosted deployment uses either introspection strategy, obtain an access token and refresh token from the same client and grant, plus an unexpired ID token from the same provider and client. Use the access token for a successful MCP request. Test the ID token and the refresh token with the deployment’s introspection credentials and send each to `/mcp`. Confirm that the provider returns `active: false` and that `/mcp` returns `401 invalid_token` for each. Record the ID token’s `exp` and the times of both rejection checks as redacted evidence that the token was still unexpired. Test the refresh token before using or rotating it. Confirm that it was still usable, for example by exchanging it successfully immediately afterward. Record redacted evidence for each result.
 
 If the connection needs to stay signed in, enable refresh grants for the ChatGPT client at the provider. Enable provider-side `offline_access` if the provider requires it. Wait until the original access token receives `401` on `/mcp`, accounting for JWKS clock tolerance or the provider’s introspection result. Confirm a successful `refresh_token` grant in the provider’s audit log and a subsequent successful ChatGPT tool call on revision `2026-07-28` without signing in again. Record timestamps and redacted audit event references. [MCP SDK authorization guide](https://ts.sdk.modelcontextprotocol.io/v2/serving/authorization#verify-tokens-your-way)
 
@@ -133,7 +137,7 @@ Attach `auth-verification.json` to the draft GitHub release before publishing it
 }
 ```
 
-For introspection, use `strategy: "introspect"` and include this object under `chatgpt.introspection` with the actual results.
+For either introspection strategy, set `strategy` to `"introspect"` or `"jwt-introspect"` and include this object under `chatgpt.introspection` with the actual results.
 
 ```json
 {
@@ -142,7 +146,13 @@ For introspection, use `strategy: "introspect"` and include this object under `c
   "access_token_status": 200,
   "provider_active": false,
   "refresh_token_status": 401,
-  "evidence": "Redacted references for the paired grant, token validity, introspection, and MCP requests"
+  "refresh_token_error": "invalid_token",
+  "id_token_same_provider_and_client": true,
+  "id_token_unexpired": true,
+  "id_token_provider_active": false,
+  "id_token_status": 401,
+  "id_token_error": "invalid_token",
+  "evidence": "Redacted references for the provider, client, grant, ID-token expiry and rejection times, refresh-token validity, introspection responses, and MCP requests"
 }
 ```
 

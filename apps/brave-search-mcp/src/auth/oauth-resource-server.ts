@@ -35,9 +35,13 @@ export async function createOAuthAuthentication(oauthConfig: OAuthAuthConfig) {
   const settings = resolveOAuthResourceSettings(oauthConfig);
   const verifier = await withAuthProviderDeadline(async (signal) => {
     const metadata = await loadAuthorizationServerMetadata(oauthConfig.issuer, signal);
-    return oauthConfig.verifyStrategy === 'introspect'
-      ? createIntrospectionTokenVerifier(oauthConfig, metadata, settings)
-      : createOAuthJwksTokenVerifier(oauthConfig.issuer, metadata, settings, signal);
+    if (oauthConfig.verifyStrategy === 'introspect')
+      return createIntrospectionTokenVerifier(oauthConfig, metadata, settings);
+
+    const jwtVerifier = await createOAuthJwksTokenVerifier(oauthConfig, metadata, settings, signal);
+    return oauthConfig.verifyStrategy === 'jwt-introspect'
+      ? createIntrospectionTokenVerifier(oauthConfig, metadata, settings, jwtVerifier)
+      : jwtVerifier;
   });
 
   return {
@@ -50,11 +54,12 @@ export async function createOAuthAuthentication(oauthConfig: OAuthAuthConfig) {
 }
 
 async function createOAuthJwksTokenVerifier(
-  issuer: string,
+  oauthConfig: OAuthAuthConfig,
   metadata: AuthorizationServerMetadata,
   settings: OAuthResourceSettings,
   signal: AbortSignal,
-): Promise<OAuthTokenVerifier> {
+) {
+  const { issuer, verifyStrategy } = oauthConfig;
   const jwksUri = metadata.jwks_uri;
   if (!jwksUri) {
     throw new Error(
@@ -64,13 +69,14 @@ async function createOAuthJwksTokenVerifier(
 
   const jwksUrl = parseAuthProviderUrl(jwksUri, 'OAuth auth startup error: jwks_uri', settings.issuerUrl.protocol === 'http:');
   const keys = await loadJsonWebKeySet(jwksUrl, signal);
-  return createJwksTokenVerifier(jwksUrl, keys, issuer, settings.audience, settings.expectedResource);
+  return createJwksTokenVerifier(jwksUrl, keys, issuer, settings.audience, settings.expectedResource, verifyStrategy !== 'jwt-introspect');
 }
 
 function createIntrospectionTokenVerifier(
   oauthConfig: OAuthAuthConfig,
   metadata: AuthorizationServerMetadata,
   settings: OAuthResourceSettings,
+  jwtVerifier?: ReturnType<typeof createJwksTokenVerifier>,
 ): OAuthTokenVerifier {
   const introspectionEndpoint = metadata.introspection_endpoint;
   if (!introspectionEndpoint) {
@@ -82,13 +88,13 @@ function createIntrospectionTokenVerifier(
 
   if (!oauthConfig.clientId) {
     throw new Error(
-      'OAuth auth startup error: auth.oauth.clientId is required when auth.oauth.verifyStrategy is "introspect"',
+      `OAuth auth startup error: auth.oauth.clientId is required when auth.oauth.verifyStrategy is "${oauthConfig.verifyStrategy}"`,
     );
   }
 
   if (!oauthConfig.clientSecret) {
     throw new Error(
-      'OAuth auth startup error: auth.oauth.clientSecret is required when auth.oauth.verifyStrategy is "introspect"',
+      `OAuth auth startup error: auth.oauth.clientSecret is required when auth.oauth.verifyStrategy is "${oauthConfig.verifyStrategy}"`,
     );
   }
 
@@ -98,6 +104,7 @@ function createIntrospectionTokenVerifier(
 
   return {
     async verifyAccessToken(token) {
+      const jwtInfo = await jwtVerifier?.verifyAccessToken(token);
       // The provider must restrict these credentials to introspecting access tokens. The hint only guides its lookup.
       const params = new URLSearchParams({ token, token_type_hint: 'access_token' });
       const headers: Record<string, string> = {
@@ -140,23 +147,33 @@ function createIntrospectionTokenVerifier(
       }
       if (parsed.iss !== undefined && parsed.iss !== oauthConfig.issuer)
         throw invalidBearerToken();
-      const audience = findAudience(parsed.aud, settings.audience);
-      if (!audience || (parsed.sub !== undefined && (typeof parsed.sub !== 'string' || !parsed.sub)))
-        throw invalidBearerToken();
-
       // Introspection accepts equality at the last whole second within tolerance.
-      const expiresAt = parsed.exp === undefined
+      const introspectionExpiresAt = parsed.exp === undefined
         ? NON_EXPIRING_AUTH_DEADLINE
         : Math.floor(parsed.exp + DEFAULT_CLOCK_SKEW_SECONDS) + 1;
+      const expiresAt = jwtInfo ? Math.min(jwtInfo.expiresAt, introspectionExpiresAt) : introspectionExpiresAt;
       const now = Math.floor(Date.now() / 1000);
       if (now >= expiresAt || (parsed.nbf !== undefined && parsed.nbf > now + DEFAULT_CLOCK_SKEW_SECONDS))
         throw invalidBearerToken();
 
+      const scopes = normalizeScopes(parsed.scope);
+      if (jwtInfo) {
+        // Use the verified JWT for the resource and subject. An introspected scope can only narrow access.
+        return {
+          ...jwtInfo,
+          expiresAt,
+          scopes: parsed.scope === undefined ? jwtInfo.scopes : jwtInfo.scopes.filter(scope => scopes.includes(scope)),
+        };
+      }
+
+      const audience = findAudience(parsed.aud, settings.audience);
+      if (!audience || (parsed.sub !== undefined && (typeof parsed.sub !== 'string' || !parsed.sub)))
+        throw invalidBearerToken();
       const tokenClientId = typeof parsed.client_id === 'string' && parsed.client_id ? parsed.client_id : 'oauth-introspection';
       return {
         token,
         clientId: parsed.sub ?? tokenClientId,
-        scopes: normalizeScopes(parsed.scope),
+        scopes,
         expiresAt,
         ...(settings.expectedResource ? { resource: new URL(audience) } : {}),
       };

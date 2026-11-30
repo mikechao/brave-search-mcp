@@ -13,6 +13,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 const [tlsDirectory, command, ...args] = process.argv.slice(2);
 assert(tlsDirectory && command, 'Pass the fixture TLS directory, packaged server executable, and any arguments');
 
+// Keep the deadline inside the runner so a timeout reaches child cleanup.
+const deadline = AbortSignal.timeout(20_000);
 const host = '127.0.0.1';
 const resource = 'https://mcp.example.com/mcp';
 const metadataPath = '/.well-known/oauth-protected-resource/mcp';
@@ -24,6 +26,7 @@ const introspectionCredentials = Buffer.from(`${introspectionClientId}:${introsp
 const fixtureAccessToken = 'fixture-access-token';
 const fixtureRefreshToken = 'fixture-refresh-token';
 const introspectedTokens = new Set();
+let activeJwt;
 const keyId = 'release-fixture-key';
 const protocolVersion = '2026-07-28';
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -57,9 +60,10 @@ const provider = createHttpsServer({
     const params = new URLSearchParams(body);
     const token = params.get('token');
     introspectedTokens.add(token);
-    response.end(JSON.stringify(token === fixtureAccessToken
+    const claims = token === fixtureAccessToken
       ? { active: true, iss: issuer, aud: resource, scope }
-      : { active: false }));
+      : { active: token === activeJwt };
+    response.end(JSON.stringify(claims));
   }
   else {
     response.writeHead(404).end();
@@ -79,8 +83,12 @@ function close(server) {
   });
 }
 
-function accessToken(issuer, grantedScope) {
-  const header = Buffer.from(JSON.stringify({ alg: 'RS256', kid: keyId, typ: 'at+jwt' })).toString('base64url');
+function requestSignal() {
+  return AbortSignal.any([deadline, AbortSignal.timeout(1_000)]);
+}
+
+function accessToken(issuer, grantedScope, typ = 'at+jwt') {
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256', kid: keyId, typ })).toString('base64url');
   const payload = Buffer.from(JSON.stringify({
     iss: issuer,
     aud: resource,
@@ -114,7 +122,7 @@ function toolsList(url, token) {
         },
       },
     }),
-    signal: AbortSignal.timeout(1_000),
+    signal: requestSignal(),
   });
 }
 
@@ -122,8 +130,11 @@ async function withPackagedServer(authEnv, check) {
   const reservation = createServer();
   const port = await listen(reservation);
   await close(reservation);
+  deadline.throwIfAborted();
   const url = `http://${host}:${port}`;
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('BRAVE_MCP_')));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+    !name.startsWith('BRAVE_MCP_') && name.toUpperCase() !== 'NODE_TLS_REJECT_UNAUTHORIZED',
+  ));
   const child = spawn(command, [...args, '--http'], {
     env: { ...env, ALLOWED_HOSTS: host, BRAVE_API_KEY: 'fixture-brave-key', HOST: host, PORT: String(port), ...authEnv },
     stdio: ['ignore', 'ignore', 'inherit'],
@@ -136,10 +147,13 @@ async function withPackagedServer(authEnv, check) {
     for (let attempt = 0; attempt < 50; attempt++) {
       if (child.exitCode !== null)
         throw new Error(`Packaged HTTP server exited with code ${child.exitCode}`);
-      challenge = await toolsList(url).catch(() => undefined);
+      challenge = await toolsList(url).catch(() => {
+        deadline.throwIfAborted();
+        return undefined;
+      });
       if (challenge)
         break;
-      await delay(100);
+      await delay(100, undefined, { signal: deadline });
     }
     assert(challenge, 'Packaged HTTP server did not respond');
     assert.equal(challenge.status, 401);
@@ -181,10 +195,15 @@ const oauthEnv = {
   BRAVE_MCP_OAUTH_RESOURCE_URL: resource,
   BRAVE_MCP_OAUTH_REQUIRED_SCOPES: scope,
 };
+const introspectionEnv = {
+  ...oauthEnv,
+  BRAVE_MCP_OAUTH_CLIENT_ID: introspectionClientId,
+  BRAVE_MCP_OAUTH_CLIENT_SECRET: introspectionSecret,
+};
 try {
   await withPackagedServer(oauthEnv, async (url, challenge) => {
     assert(challenge.includes(`resource_metadata="https://mcp.example.com${metadataPath}"`));
-    const metadata = await fetch(`${url}${metadataPath}`, { signal: AbortSignal.timeout(1_000) });
+    const metadata = await fetch(`${url}${metadataPath}`, { signal: requestSignal() });
     assert.equal(metadata.status, 200);
     assert.deepEqual(await metadata.json(), { resource, authorization_servers: [issuer], scopes_supported: [scope] });
 
@@ -196,10 +215,8 @@ try {
   });
 
   await withPackagedServer({
-    ...oauthEnv,
+    ...introspectionEnv,
     BRAVE_MCP_OAUTH_VERIFY_STRATEGY: 'introspect',
-    BRAVE_MCP_OAUTH_CLIENT_ID: introspectionClientId,
-    BRAVE_MCP_OAUTH_CLIENT_SECRET: introspectionSecret,
   }, async (url) => {
     await expectWebTool(url, fixtureAccessToken);
     const rejected = await toolsList(url, fixtureRefreshToken);
@@ -208,9 +225,33 @@ try {
     assert.equal((await rejected.json()).error, 'invalid_token');
     assert.deepEqual(introspectedTokens, new Set([fixtureAccessToken, fixtureRefreshToken]));
   });
+
+  await withPackagedServer({
+    ...introspectionEnv,
+    BRAVE_MCP_OAUTH_VERIFY_STRATEGY: 'jwt-introspect',
+  }, async (url) => {
+    const token = accessToken(issuer, scope, 'JWT');
+    activeJwt = token;
+    await expectWebTool(url, token);
+    assert(introspectedTokens.delete(token), 'MCP must introspect the signed JWT before accepting it');
+
+    activeJwt = undefined;
+    const rejected = await toolsList(url, token);
+    assert.equal(rejected.status, 401);
+    assert.match(rejected.headers.get('WWW-Authenticate') ?? '', /error="invalid_token"/);
+    assert.equal((await rejected.json()).error, 'invalid_token');
+    assert(introspectedTokens.has(token), 'MCP must check the same JWT again after it becomes inactive');
+
+    const malformedToken = accessToken(issuer, scope, null);
+    activeJwt = malformedToken;
+    const malformed = await toolsList(url, malformedToken);
+    assert.equal(malformed.status, 401);
+    assert.equal((await malformed.json()).error, 'invalid_token');
+    assert(!introspectedTokens.has(malformedToken), 'MCP must reject a malformed typ before introspection');
+  });
 }
 finally {
   await close(provider);
 }
 
-console.log('Packaged HTTP static bearer, OAuth JWKS, and OAuth introspection smoke checks passed');
+console.log('Packaged HTTP static bearer, OAuth JWKS, OAuth introspection, and JWT introspection smoke checks passed');

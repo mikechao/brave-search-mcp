@@ -32,12 +32,18 @@ jobs:
               and (.evidence | evidence)
               and (
                 .strategy == "jwks"
-                or (.strategy == "introspect" and (.introspection |
+                or ((.strategy == "introspect" or .strategy == "jwt-introspect") and (.introspection |
                   .same_client_and_grant == true
                   and .refresh_token_valid == true
                   and .access_token_status == 200
                   and .provider_active == false
                   and .refresh_token_status == 401
+                  and .refresh_token_error == "invalid_token"
+                  and .id_token_same_provider_and_client == true
+                  and .id_token_unexpired == true
+                  and .id_token_provider_active == false
+                  and .id_token_status == 401
+                  and .id_token_error == "invalid_token"
                   and (.evidence | evidence)
                 ))
               )

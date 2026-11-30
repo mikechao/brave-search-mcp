@@ -1,6 +1,7 @@
 import type { Client } from '@modelcontextprotocol/client';
 import { execFile } from 'node:child_process';
 import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -208,6 +209,17 @@ it('starts with OAuth when a lower-priority static key is invalid', async () => 
     await provider.close();
   }
 });
+
+it('enforces JWT introspection through the built standalone HTTP CLI', async () => {
+  const tlsDirectory = fileURLToPath(new URL('../fixtures/loopback-tls/', import.meta.url));
+  const { stdout } = await run(process.execPath, [
+    'scripts/smoke-http-auth.mjs',
+    tlsDirectory,
+    process.execPath,
+    'dist/index.js',
+  ]);
+  expect(stdout).toContain('and JWT introspection smoke checks passed');
+}, 30_000);
 
 /**
  * Integration tests for Brave Search MCP Server.

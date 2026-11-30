@@ -190,7 +190,7 @@ Set `BRAVE_MCP_REQUIRE_AUTH` to `true` or `false`, or leave it unset. Unset unus
 | `BRAVE_MCP_OAUTH_ISSUER`          | Configuring OAuth authentication               | None                 | Sets the OAuth issuer URL.                                                             |
 | `BRAVE_MCP_OAUTH_AUDIENCE`        | See OAuth requirements below                   | Resource URL, if set | Sets the expected OAuth access token audience.                                         |
 | `BRAVE_MCP_OAUTH_RESOURCE_URL`    | See OAuth requirements below                   | None                 | Sets the public HTTPS MCP endpoint URL, including `/mcp`, for resource discovery.      |
-| `BRAVE_MCP_OAUTH_VERIFY_STRATEGY` | Optional                                       | `jwks`               | Chooses token verification by `jwks` or `introspect`.                                  |
+| `BRAVE_MCP_OAUTH_VERIFY_STRATEGY` | Optional                                       | `jwks`               | Chooses `jwks`, `introspect`, or `jwt-introspect`.                                     |
 | `BRAVE_MCP_OAUTH_CLIENT_ID`       | Using introspection or setting a client secret | None                 | Sets the OAuth client ID.                                                              |
 | `BRAVE_MCP_OAUTH_CLIENT_SECRET`   | Using introspection                            | None                 | Sets the OAuth client secret.                                                          |
 | `BRAVE_MCP_OAUTH_REQUIRED_SCOPES` | Optional                                       | No required scopes   | Sets comma-separated scopes, such as `search:read`, that an OAuth token must include.  |
@@ -199,7 +199,11 @@ OAuth on standalone HTTP and Vercel requires the public HTTPS `/mcp` URL. Set it
 
 Use direct HTTPS URLs for the OAuth issuer and JSON Web Key Set (JWKS) endpoints. Set `BRAVE_MCP_OAUTH_ISSUER` to the exact `issuer` value from the provider's discovery metadata, including any trailing slash. A loopback HTTP issuer can advertise a loopback HTTP JWKS endpoint.
 
-OAuth JWKS verification requires `typ: at+jwt` or `typ: application/at+jwt` in the protected header. For opaque or differently typed access tokens, use introspection with an endpoint and credentials that report only access tokens as active. Verify that a still-valid refresh token returns `active: false` from introspection and `401 invalid_token` on `/mcp`. Introspection requires a direct HTTPS endpoint from issuer metadata. Configure the OAuth client ID and secret exactly as provided by the issuer, including any spaces.
+- `jwks` validates signed JWTs locally and requires `typ: at+jwt` or `typ: application/at+jwt` in the protected header.
+- `introspect` supports opaque tokens and JWTs. It requires the provider's introspection response to confirm the token's audience and active status.
+- `jwt-introspect` supports signed JWTs from providers such as Scalekit that report active access tokens without a matching audience in the introspection response. It validates the signature, issuer, audience, and expiry locally and checks that the same token is active through introspection on each request. It uses the JWT for caller identity and enforces any narrower scopes or expiry reported by introspection.
+
+Both introspection modes require a direct HTTPS endpoint from issuer metadata and client credentials that report only access tokens as active. Start with a working access token. Verify that an unexpired ID token from the same provider and client and a refresh token that is still usable and comes from the same client and grant both return `active: false` from introspection and `401 invalid_token` on `/mcp`. Configure the OAuth client ID and secret exactly as provided by the issuer, including any spaces.
 
 Use bearer access tokens for OAuth authentication. The server rejects tokens bound to a DPoP key or a client certificate.
 

@@ -47,6 +47,10 @@ Set these environment variables when you import the project or under **Project S
 - If browser clients connect directly to `/mcp`, list their hostnames in `ALLOWED_ORIGINS`. By default, `/mcp` rejects requests with browser origins.
 - To serve widget resources, set `BRAVE_MCP_UI=true`.
 
+For Scalekit, use the resource-specific issuer from the MCP server's **Metadata JSON** tab and set `BRAVE_MCP_OAUTH_VERIFY_STRATEGY=jwt-introspect`. Set `BRAVE_MCP_OAUTH_CLIENT_ID` and `BRAVE_MCP_OAUTH_CLIENT_SECRET` to the credentials your server uses to call the introspection endpoint. Store the secret as a Vercel Secret. [Scalekit client setup](https://docs.scalekit.com/authenticate/mcp/managing-mcp-clients/) · [HTTP authentication settings](../README.md#http-authentication)
+
+Start with a working access token from the OAuth client that connects to `/mcp`. Using the same introspection credentials, test an unexpired ID token from the same provider and client and a refresh token from the same client and grant. Test the refresh token while it is still usable. Verify that both tokens return `active: false` from introspection and `401 invalid_token` on `/mcp`. [Release verification procedure](auth-behavior-matrix.md#verify-the-release-candidate)
+
 ## Deploy to production with OAuth using the CLI
 
 Use these steps to enable OAuth on an existing Vercel project. Run the commands from the repository root with a current Vercel CLI. If you need to sign in, run `vercel login` and approve the request in your browser. If your checkout needs linking, run `vercel link` and select your existing project. [Vercel CLI setup](https://vercel.com/docs/cli) · [Link a project](https://vercel.com/docs/cli/project-linking)

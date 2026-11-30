@@ -74,14 +74,14 @@ describe('config-loader', () => {
     expect(featureConfig.server.allowedOrigins).toEqual(['browser.example.com', 'admin.example.com']);
   });
 
-  it('builds OAuth auth config without disturbing unrelated config', () => {
+  it.each(['introspect', 'jwt-introspect'])('builds %s OAuth auth config without disturbing unrelated config', (strategy) => {
     const featureConfig = resolveRuntimeConfig({
       BRAVE_MCP_OAUTH_ISSUER: OAUTH_FIXTURE_ISSUER,
       BRAVE_MCP_OAUTH_AUDIENCE: OAUTH_FIXTURE_AUDIENCE,
       BRAVE_MCP_OAUTH_RESOURCE_URL: OAUTH_FIXTURE_RESOURCE_URL,
       BRAVE_MCP_OAUTH_CLIENT_ID: 'oauth-client-123',
       BRAVE_MCP_OAUTH_CLIENT_SECRET: 'oauth-secret-123',
-      BRAVE_MCP_OAUTH_VERIFY_STRATEGY: 'introspect',
+      BRAVE_MCP_OAUTH_VERIFY_STRATEGY: strategy,
       BRAVE_MCP_AUDIT_LOG: 'true',
     });
 
@@ -91,9 +91,21 @@ describe('config-loader', () => {
       resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
       clientId: 'oauth-client-123',
       clientSecret: 'oauth-secret-123',
-      verifyStrategy: 'introspect',
+      verifyStrategy: strategy,
     });
     expect(featureConfig.audit.enabled).toBe(true);
+  });
+
+  it.each([
+    [{}, 'clientId'],
+    [{ BRAVE_MCP_OAUTH_CLIENT_ID: 'fixture-client' }, 'clientSecret'],
+  ] as const)('requires introspection credentials for jwt-introspect with %j', (credentials, missing) => {
+    expect(() => resolveRuntimeConfig({
+      BRAVE_MCP_OAUTH_ISSUER: OAUTH_FIXTURE_ISSUER,
+      BRAVE_MCP_OAUTH_RESOURCE_URL: OAUTH_FIXTURE_RESOURCE_URL,
+      BRAVE_MCP_OAUTH_VERIFY_STRATEGY: 'jwt-introspect',
+      ...credentials,
+    })).toThrow(`auth.oauth.${missing} is required when auth.oauth.verifyStrategy is "jwt-introspect"`);
   });
 
   it('reads OAuth resource discovery and scopes from env', () => {

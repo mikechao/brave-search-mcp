@@ -37,7 +37,8 @@ export function createJwksTokenVerifier(
   issuer: string,
   audience: string | string[],
   expectedResource?: URL,
-): OAuthTokenVerifier {
+  requireAccessTokenType = true,
+) {
   const remoteJwkSet = createRemoteJWKSet(jwksUrl, {
     [jwksCache]: { jwks: keys, uat: Date.now() },
     [customFetch]: async (_url, { signal, headers }) => {
@@ -52,7 +53,7 @@ export function createJwksTokenVerifier(
   const verifyOptions: JWTVerifyOptions = {
     issuer,
     audience,
-    typ: 'at+jwt',
+    typ: requireAccessTokenType ? 'at+jwt' : undefined,
     algorithms: [...SIGNING_ALGORITHMS],
     clockTolerance: DEFAULT_CLOCK_SKEW_SECONDS,
     requiredClaims: ['sub', 'exp'],
@@ -64,7 +65,7 @@ export function createJwksTokenVerifier(
       if (segments.length !== 3 || segments.some(segment => !segment || segment.length % 4 === 1 || /[^\w-]/.test(segment)))
         throw invalidBearerToken();
 
-      const { payload } = await jwtVerify(token, remoteJwkSet, verifyOptions).catch((error: unknown) => {
+      const { payload, protectedHeader } = await jwtVerify(token, remoteJwkSet, verifyOptions).catch((error: unknown) => {
         if (
           error instanceof errors.JWTExpired
           || error instanceof errors.JWTClaimValidationFailed
@@ -80,6 +81,8 @@ export function createJwksTokenVerifier(
         }
         throw error;
       });
+      if ('typ' in protectedHeader && typeof protectedHeader.typ !== 'string')
+        throw invalidBearerToken();
       if ('cnf' in payload || typeof payload.sub !== 'string' || !payload.sub || typeof payload.exp !== 'number' || !Number.isFinite(payload.exp))
         throw invalidBearerToken();
 
@@ -97,7 +100,7 @@ export function createJwksTokenVerifier(
         ...(resourceAudience ? { resource: new URL(resourceAudience) } : {}),
       };
     },
-  };
+  } satisfies OAuthTokenVerifier;
 }
 
 export async function loadJsonWebKeySet(jwksUri: URL, signal: AbortSignal, headers?: HeadersInit): Promise<JSONWebKeySet> {

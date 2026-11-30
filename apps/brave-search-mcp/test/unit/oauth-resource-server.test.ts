@@ -326,6 +326,50 @@ describe('oauth resource server auth helper', () => {
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(OAUTH_FIXTURE_ISSUER + OAUTH_FIXTURE_DISCOVERY_PATH, { redirect: 'error', signal: expect.any(AbortSignal) });
   });
 
+  it('checks the signed JWT audience before introspection and requires the same token to be active on every request', async () => {
+    const token = await createOAuthAccessToken({ typ: 'JWT', audience: OAUTH_FIXTURE_RESOURCE_URL });
+    const introspect = vi.fn(() => jsonResponse({ active: true }));
+    globalThis.fetch = vi.fn(async (input, init) => {
+      const url = toUrlString(input);
+      if (url === OAUTH_FIXTURE_ISSUER + OAUTH_FIXTURE_DISCOVERY_PATH)
+        return jsonResponse(buildOAuthAuthorizationServerMetadata());
+      if (url === OAUTH_FIXTURE_JWKS_URI)
+        return jsonResponse(jwtFixtureJwks);
+      expect(url).toBe(OAUTH_FIXTURE_INTROSPECTION_ENDPOINT);
+      expect(init?.redirect).toBe('error');
+      expect(new URLSearchParams(String(init?.body)).get('token')).toBe(token);
+      return introspect();
+    });
+    const { verifier } = await createOAuthAuthentication({
+      issuer: OAUTH_FIXTURE_ISSUER,
+      resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
+      clientId: 'fixture-client',
+      clientSecret: 'fixture-secret',
+      verifyStrategy: 'jwt-introspect',
+    });
+    const wrongAudience = await createOAuthAccessToken({ typ: 'JWT' });
+    await expect(verifier.verifyAccessToken(wrongAudience)).rejects.toMatchObject({ code: OAuthErrorCode.InvalidToken });
+    await expect(verifier.verifyAccessToken('opaque-token')).rejects.toMatchObject({ code: OAuthErrorCode.InvalidToken });
+    expect(introspect).not.toHaveBeenCalled();
+
+    await expect(verifier.verifyAccessToken(token)).resolves.toMatchObject({
+      clientId: OAUTH_FIXTURE_SUBJECT,
+      scopes: ['search:read', 'tools:list'],
+      resource: new URL(OAUTH_FIXTURE_RESOURCE_URL),
+    });
+
+    const exp = Math.floor(Date.now() / 1000) + 60;
+    introspect.mockReturnValueOnce(jsonResponse({ active: true, exp, scope: 'search:read unrelated' }));
+    await expect(verifier.verifyAccessToken(token)).resolves.toMatchObject({
+      expiresAt: exp + 31,
+      scopes: ['search:read'],
+    });
+
+    introspect.mockReturnValueOnce(jsonResponse({ active: false }));
+    await expect(verifier.verifyAccessToken(token)).rejects.toMatchObject({ code: OAuthErrorCode.InvalidToken });
+    expect(introspect).toHaveBeenCalledTimes(3);
+  });
+
   it.each([
     ['a string', 'client_secret_basic', 'introspection_endpoint_auth_methods_supported must be an array of non-empty strings'],
     ['null', null, 'introspection_endpoint_auth_methods_supported must be an array of non-empty strings'],

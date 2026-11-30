@@ -7,6 +7,7 @@ import {
   buildOAuthAuthorizationServerMetadata,
   createOAuthAccessToken,
   OAUTH_FIXTURE_DISCOVERY_PATH,
+  OAUTH_FIXTURE_INTROSPECTION_ENDPOINT,
   OAUTH_FIXTURE_ISSUER,
   OAUTH_FIXTURE_JWKS_URI,
 } from '../helpers/oauth-fixtures.js';
@@ -186,7 +187,7 @@ it.each(['discovery', 'JWKS'] as const)('retries Vercel initialization after OAu
   await expect(response.json()).resolves.toMatchObject({ resource: mcpUrl });
 });
 
-it('enforces required auth and serves canonical OAuth through rewritten URLs', async () => {
+it.each(['jwks', 'jwt-introspect'])('enforces required auth and serves canonical OAuth through rewritten URLs with %s', async (strategy) => {
   vi.stubEnv('BRAVE_MCP_REQUIRE_AUTH', 'true');
   vi.stubEnv('BRAVE_MCP_UI', 'true');
   const { default: handler } = await import('../../src/vercel.js');
@@ -235,6 +236,11 @@ it('enforces required auth and serves canonical OAuth through rewritten URLs', a
   vi.stubEnv('BRAVE_MCP_OAUTH_ISSUER', OAUTH_FIXTURE_ISSUER);
   vi.stubEnv('BRAVE_MCP_OAUTH_RESOURCE_URL', mcpUrl.href);
   vi.stubEnv('BRAVE_MCP_OAUTH_REQUIRED_SCOPES', 'search:read');
+  vi.stubEnv('BRAVE_MCP_OAUTH_VERIFY_STRATEGY', strategy);
+  if (strategy === 'jwt-introspect') {
+    vi.stubEnv('BRAVE_MCP_OAUTH_CLIENT_ID', 'fixture-client');
+    vi.stubEnv('BRAVE_MCP_OAUTH_CLIENT_SECRET', 'fixture-secret');
+  }
   vi.stubEnv('BRAVE_MCP_REQUIRE_AUTH', 'false');
   const search = vi.fn(() => Response.json({ query: { original: 'fixture query' }, web: { results: [] } }));
   const upstream = vi.fn(async (input: RequestInfo | URL) => {
@@ -243,6 +249,8 @@ it('enforces required auth and serves canonical OAuth through rewritten URLs', a
       return Response.json(buildOAuthAuthorizationServerMetadata());
     if (url.href === OAUTH_FIXTURE_JWKS_URI)
       return Response.json(jwtFixtureJwks);
+    if (strategy === 'jwt-introspect' && url.href === OAUTH_FIXTURE_INTROSPECTION_ENDPOINT)
+      return Response.json({ active: true });
     if (url.origin === 'https://api.search.brave.com' && url.pathname === '/res/v1/web/search')
       return search();
     throw new Error(`Unexpected fixture request to ${url.href}`);
@@ -269,7 +277,7 @@ it('enforces required auth and serves canonical OAuth through rewritten URLs', a
   expect(upstream).toHaveBeenCalledTimes(2);
   expect(search).not.toHaveBeenCalled();
 
-  const token = await createOAuthAccessToken({ audience: mcpUrl.href });
+  const token = await createOAuthAccessToken({ audience: mcpUrl.href, typ: strategy === 'jwt-introspect' ? 'JWT' : 'at+jwt' });
   const client = new Client(
     { name: 'vercel-test', version: '1.0.0' },
     { versionNegotiation: { mode: { pin: '2026-07-28' } } },
