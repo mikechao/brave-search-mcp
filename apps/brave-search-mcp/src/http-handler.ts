@@ -5,7 +5,6 @@ import { bearerAuthChallengeResponse, createMcpHandler, getOAuthProtectedResourc
 import { invalidBearerToken } from './auth/bearer-token.js';
 import { createHttpApiKeyVerifier } from './auth/http-api-key.js';
 import { createRequestContext, runWithRequestContext } from './auth/identity-context.js';
-import { createJwtTokenVerifier } from './auth/jwt-bearer.js';
 import { createOAuthAuthentication, OAUTH_PROTECTED_RESOURCE_METADATA_PATH } from './auth/oauth-resource-server.js';
 
 export interface HttpHandlerOptions extends ServerFeatureConfig {
@@ -18,7 +17,7 @@ const HTTP_ANONYMOUS_IDENTITY: CallerIdentity = {
 };
 
 interface HttpAuthentication {
-  authSource: 'oauth' | 'jwt' | 'http-api-key';
+  authSource: 'oauth' | 'http-api-key';
   verifier: OAuthTokenVerifier;
   issuerUrl?: URL;
   expectedResource?: URL;
@@ -29,8 +28,6 @@ interface HttpAuthentication {
 async function createHttpAuthentication(auth: AuthConfig | undefined): Promise<HttpAuthentication | undefined> {
   if (auth?.oauth)
     return { authSource: 'oauth', ...await createOAuthAuthentication(auth.oauth) };
-  if (auth?.jwt)
-    return { authSource: 'jwt', verifier: await createJwtTokenVerifier(auth.jwt) };
   if (auth?.httpApiKey !== undefined)
     return { authSource: 'http-api-key', verifier: createHttpApiKeyVerifier(auth.httpApiKey) };
   return undefined;
@@ -135,7 +132,7 @@ export async function createHttpMcpApplication(createServer: () => McpServer, au
       const authorization = request.headers.get('authorization');
       if (authorization !== null) {
         const bearer = /^(Bearer) +([^\s,]+)$/i.exec(authorization);
-        if (!bearer)
+        if (!bearer || (httpAuth.authSource === 'oauth' && !/^[\w.~+/-]+=*$/.test(bearer[2])))
           return bearerAuthChallengeResponse(invalidBearerToken(), authOptions);
         const normalized = `${bearer[1]} ${bearer[2]}`;
         if (normalized !== authorization) {

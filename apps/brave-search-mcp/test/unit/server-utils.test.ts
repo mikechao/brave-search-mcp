@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getCallerIdentity, getRequestContext } from '../../src/auth/identity-context.js';
 import { OAUTH_PROTECTED_RESOURCE_METADATA_PATH } from '../../src/auth/oauth-resource-server.js';
 import { startServer, startStdioServer, startStreamableHttpServer } from '../../src/server-utils.js';
-import { createJwtFixtureToken, JWT_FIXTURE_AUDIENCE, JWT_FIXTURE_SUBJECT, jwtFixtureJwks } from '../helpers/jwt-fixtures.js';
+import { jwtFixtureJwks } from '../helpers/jwt-fixtures.js';
 import {
   buildOAuthAuthorizationServerMetadata,
   buildOAuthIntrospectionResponse,
@@ -94,13 +94,13 @@ function toUrlString(input: RequestInfo | URL): string {
   return input instanceof Request ? input.url : input.toString();
 }
 
-function installOAuthJwksFetchMock() {
+function installOAuthJwksFetchMock(jwksStatus = 200) {
   globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
     const url = toUrlString(input);
     if (url === `${OAUTH_FIXTURE_ISSUER}${OAUTH_FIXTURE_DISCOVERY_PATH}`)
       return createJsonResponse(buildOAuthAuthorizationServerMetadata());
     if (url === OAUTH_FIXTURE_JWKS_URI)
-      return createJsonResponse(jwtFixtureJwks);
+      return createJsonResponse(jwtFixtureJwks, jwksStatus);
     throw new Error(`Unexpected fetch ${url}`);
   });
 }
@@ -457,19 +457,20 @@ describe('server-utils', () => {
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
   });
 
-  it('fails startup before serving when JWT auth JWKS loading fails', async () => {
-    globalThis.fetch = vi.fn().mockRejectedValue(new Error('connect ECONNREFUSED 127.0.0.1:4010'));
+  it('fails startup before serving when OAuth JWKS loading fails', async () => {
+    installOAuthJwksFetchMock(503);
     const createServer = vi.fn(() => createServerLike() as never);
     vi.spyOn(process, 'on').mockReturnValue(process);
 
     await expect(startStreamableHttpServer(createServer, {
       auth: {
-        jwt: {
-          jwksUri: 'http://127.0.0.1:4010/.well-known/jwks.json',
-          audience: JWT_FIXTURE_AUDIENCE,
+        oauth: {
+          issuer: OAUTH_FIXTURE_ISSUER,
+          audience: OAUTH_FIXTURE_AUDIENCE,
+          resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
         },
       },
-    })).rejects.toThrow('JWT auth startup error: could not fetch JWKS from http://127.0.0.1:4010/.well-known/jwks.json');
+    })).rejects.toThrow(`JWKS endpoint ${OAUTH_FIXTURE_JWKS_URI} returned HTTP 503`);
 
     expect(mockState.serveMock).not.toHaveBeenCalled();
     expect(createServer).not.toHaveBeenCalled();
@@ -524,40 +525,6 @@ describe('server-utils', () => {
         scopes: [],
         expiresAt: Number.MAX_SAFE_INTEGER,
       },
-    });
-  });
-
-  it('propagates JWT caller identity for authenticated HTTP requests', async () => {
-    let seenRequestContext = getRequestContext();
-    const server = createServerLike();
-    const createServer = vi.fn(() => {
-      seenRequestContext = getRequestContext();
-      return server as never;
-    });
-    vi.spyOn(process, 'on').mockReturnValue(process);
-    const token = await createJwtFixtureToken({ scope: 'search:read tools:list' });
-
-    await startStreamableHttpServer(createServer, {
-      auth: {
-        jwt: {
-          jwksUri: 'http://127.0.0.1:4010/.well-known/jwks.json',
-          audience: JWT_FIXTURE_AUDIENCE,
-        },
-      },
-    });
-
-    const response = await fetchHttp(createMcpRequest({ Authorization: `Bearer ${token}` }));
-
-    expect(response.status).toBe(200);
-    expect(createServer).toHaveBeenCalledTimes(1);
-    expect(seenRequestContext).toMatchObject({
-      identity: {
-        transport: 'http',
-        authSource: 'jwt',
-        callerId: JWT_FIXTURE_SUBJECT,
-        scopes: ['search:read', 'tools:list'],
-      },
-      requestId: expect.any(String),
     });
   });
 
@@ -628,17 +595,19 @@ describe('server-utils', () => {
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
   });
 
-  it('returns 401 for invalid JWT bearer tokens before request handling starts', async () => {
+  it('returns 401 for the wrong OAuth audience before request handling starts', async () => {
+    installOAuthJwksFetchMock();
     const server = createServerLike();
     const createServer = vi.fn(() => server as never);
     vi.spyOn(process, 'on').mockReturnValue(process);
-    const wrongAudienceToken = await createJwtFixtureToken({ audience: 'not-brave-search-mcp' });
+    const wrongAudienceToken = await createOAuthAccessToken({ audience: 'not-brave-search-mcp' });
 
     await startStreamableHttpServer(createServer, {
       auth: {
-        jwt: {
-          jwksUri: 'http://127.0.0.1:4010/.well-known/jwks.json',
-          audience: JWT_FIXTURE_AUDIENCE,
+        oauth: {
+          issuer: OAUTH_FIXTURE_ISSUER,
+          audience: OAUTH_FIXTURE_AUDIENCE,
+          resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
         },
       },
     });
@@ -651,31 +620,8 @@ describe('server-utils', () => {
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
   });
 
-  it('does not fall back to static API key auth when JWT auth is also configured', async () => {
-    const server = createServerLike();
-    const createServer = vi.fn(() => server as never);
-    vi.spyOn(process, 'on').mockReturnValue(process);
-
-    await startStreamableHttpServer(createServer, {
-      auth: {
-        httpApiKey: 'legacy-api-key',
-        jwt: {
-          jwksUri: 'http://127.0.0.1:4010/.well-known/jwks.json',
-          audience: JWT_FIXTURE_AUDIENCE,
-        },
-      },
-    });
-
-    const response = await fetchHttp(createMcpRequest({ Authorization: 'Bearer legacy-api-key' }));
-
-    expect(response.status).toBe(401);
-    expect(response.headers.get('www-authenticate')).toContain('Bearer error="invalid_token"');
-    expect(createServer).not.toHaveBeenCalled();
-    expect(mockState.httpFetchMock).not.toHaveBeenCalled();
-  });
-
-  it('does not fall back to JWT auth when OAuth introspection is also configured', async () => {
-    const validJwt = await createJwtFixtureToken({ scope: 'search:read tools:list' });
+  it('rejects a JWT when the selected OAuth introspection endpoint reports it inactive', async () => {
+    const validJwt = await createOAuthAccessToken({ scope: 'search:read tools:list' });
     globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = toUrlString(input);
       if (url === `${OAUTH_FIXTURE_ISSUER}${OAUTH_FIXTURE_DISCOVERY_PATH}`) {
@@ -694,10 +640,6 @@ describe('server-utils', () => {
 
     await startStreamableHttpServer(createServer, {
       auth: {
-        jwt: {
-          jwksUri: 'http://127.0.0.1:4010/.well-known/jwks.json',
-          audience: JWT_FIXTURE_AUDIENCE,
-        },
         oauth: {
           issuer: OAUTH_FIXTURE_ISSUER,
           audience: OAUTH_FIXTURE_AUDIENCE,

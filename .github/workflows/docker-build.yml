@@ -13,6 +13,7 @@ on:
       - pnpm-workspace.yaml
       - turbo.json
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   docker-build:
@@ -45,6 +46,16 @@ jobs:
           printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"docker-smoke","version":"1.0.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}' |
             timeout 20s docker run --rm -i -e BRAVE_API_KEY=fixture brave-search-mcp:test |
             jq -e '.result.tools | any(.name == "brave_web_search")'
+      - name: Smoke-test packaged HTTP authentication
+        run: |
+          set -euo pipefail
+          tls="$(mktemp -d)"
+          trap 'rm -rf "$tls"' EXIT
+          sh apps/brave-search-mcp/scripts/generate-smoke-tls.sh "$tls"
+          docker run --rm --network none --entrypoint node \
+            --mount "type=bind,source=$PWD/apps/brave-search-mcp/scripts/smoke-http-auth.mjs,target=/tmp/smoke-http-auth.mjs,readonly" \
+            --mount "type=bind,source=$tls,target=/tmp/smoke-tls,readonly" \
+            brave-search-mcp:test /tmp/smoke-http-auth.mjs /tmp/smoke-tls node dist/index.js
       - name: Verify .dockerignore excludes dependencies and local credentials
         run: |
           set -euo pipefail

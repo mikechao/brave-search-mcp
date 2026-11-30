@@ -1,14 +1,15 @@
 import { resolveOAuthResourceSettings } from './auth/oauth-settings.js';
 
+const REMOVED_JWT_SETTINGS = [
+  'BRAVE_MCP_JWKS_URI',
+  'BRAVE_MCP_AUTH_AUDIENCE',
+  'BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS',
+];
+
 export interface AuthConfig {
   httpApiKey?: string;
   requireAuth?: boolean;
   callerId?: string;
-  jwt?: {
-    jwksUri: string;
-    audience?: string;
-    clockSkewSeconds?: number;
-  };
   oauth?: {
     issuer: string;
     audience?: string;
@@ -97,6 +98,11 @@ export function validateTransportGuardrailConfig(guardrail: GuardrailConfigResol
 }
 
 function buildHttpAuthConfigFromEnv(env: NodeJS.ProcessEnv): AuthConfig {
+  const removedSettings = REMOVED_JWT_SETTINGS.filter(name => env[name] !== undefined);
+  if (removedSettings.length) {
+    throw new Error(`Config error: standalone JWT authentication was removed. Unset ${removedSettings.join(', ')} and configure OAuth or a static bearer key if authentication is required`);
+  }
+
   const auth: AuthConfig = {};
   const httpApiKey = env.BRAVE_MCP_HTTP_API_KEY;
   const requireAuth = parseRequireAuth(env.BRAVE_MCP_REQUIRE_AUTH);
@@ -127,24 +133,8 @@ function buildHttpAuthConfigFromEnv(env: NodeJS.ProcessEnv): AuthConfig {
       requiredScopes: oauthRequiredScopes,
     };
   }
-  else if (hasJwtAuthEnv(env)) {
-    const jwksUri = validateOptionalString(env.BRAVE_MCP_JWKS_URI, 'BRAVE_MCP_JWKS_URI');
-    if (!jwksUri)
-      throw new Error('Config error: auth.jwt.jwksUri is required when JWT auth env vars are set');
-    auth.jwt = {
-      jwksUri,
-      audience: normalizeOptionalString(env.BRAVE_MCP_AUTH_AUDIENCE),
-      clockSkewSeconds: parseEnvJwtClockSkewSeconds(env.BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS),
-    };
-  }
 
   return auth;
-}
-
-export function hasJwtAuthEnv(env: NodeJS.ProcessEnv): boolean {
-  return env.BRAVE_MCP_JWKS_URI !== undefined
-    || env.BRAVE_MCP_AUTH_AUDIENCE !== undefined
-    || env.BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS !== undefined;
 }
 
 function validateResolvedAuthConfig(auth: AuthConfig): AuthConfig {
@@ -206,15 +196,6 @@ function parseEnvNonNegativeIntegerOrZero(value: string | undefined): number {
   if (!value || !/^\d+$/.test(value))
     return 0;
   return Number(value);
-}
-
-function parseEnvJwtClockSkewSeconds(value: string | undefined): number | undefined {
-  if (value === undefined)
-    return undefined;
-  const seconds = Number(value);
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(seconds))
-    throw new Error('Config error: BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS must be a non-negative safe integer');
-  return seconds;
 }
 
 function parseOptionalVerifyStrategy(value: string | undefined): 'jwks' | 'introspect' | undefined {

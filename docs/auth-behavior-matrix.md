@@ -2,7 +2,7 @@
 
 This draft defines the 3.0.0 release contract. HTTP supports a static bearer key or OAuth with a JSON Web Key Set (JWKS) or token introspection. Standalone HTTP and Vercel allow anonymous access when authentication is unconfigured and optional. Standard input/output (stdio) runs outside HTTP authentication.
 
-Two release requirements are pending in the checkout. Vercel still forces authentication, and HTTP still supports standalone JSON Web Token (JWT) authentication. The 3.0.0 contract removes standalone JWT and keeps JWT access tokens through OAuth. [Vercel handler](../apps/brave-search-mcp/src/vercel.ts) · [HTTP handler](../apps/brave-search-mcp/src/http-handler.ts)
+In 3.0.0, JSON Web Tokens (JWTs) are available as OAuth access tokens. HTTP rejects configuration for the removed standalone JWT mode. [Vercel handler](../apps/brave-search-mcp/src/vercel.ts) · [HTTP handler](../apps/brave-search-mcp/src/http-handler.ts)
 
 ## Choose an authentication mode
 
@@ -35,9 +35,9 @@ The selected mode applies to every `/mcp` request that reaches the MCP handler. 
 | OAuth startup configuration | Require the public HTTPS `/mcp` URL in `BRAVE_MCP_OAUTH_RESOURCE_URL` or `BRAVE_MCP_OAUTH_AUDIENCE`. The resource URL cannot contain credentials, a query, or a fragment. A URL audience must match the resource URL. An opaque audience requires a separate resource URL and must identify this MCP server. A configured client secret requires a client ID. |
 | OAuth provider discovery | Try OAuth authorization server metadata first, then OpenID Connect discovery. Stop at the first JSON object with an exact `issuer` match. A missing or invalid endpoint for the selected strategy in that document fails initialization. Discovery and the initial key fetch share a five-second deadline. |
 | OAuth protected-resource metadata | After initialization, both `/.well-known/oauth-protected-resource/mcp` and `/.well-known/oauth-protected-resource` return the same document on `GET` without a token. It identifies the public resource, configured issuer, and any required scopes. Without OAuth, both `GET` routes return `404`. |
-| Missing, malformed, or rejected OAuth bearer token | `401 invalid_token`. The `WWW-Authenticate` challenge advertises the canonical metadata URL and any configured required scopes. |
+| Missing, malformed, or rejected OAuth bearer token | `401 invalid_token`. The `WWW-Authenticate` challenge advertises the canonical metadata URL and any configured required scopes. Check bearer syntax before contacting the provider. |
 | Valid OAuth token lacks any configured required scope | `403 insufficient_scope` with the metadata URL and required scopes. With no configured scopes, a valid token proceeds regardless of its scopes. |
-| Blank or malformed scope, or `offline_access` in `BRAVE_MCP_OAUTH_REQUIRED_SCOPES` | Startup or initialization fails. This comma-separated list contains the scopes that the MCP server requires on incoming access tokens. |
+| Blank or malformed scope, or `offline_access` in `BRAVE_MCP_OAUTH_REQUIRED_SCOPES` | Startup or initialization fails. This comma-separated list controls the scopes in resource metadata and challenges. ChatGPT requests any refresh permissions directly from the provider. |
 | Provider fails during request verification | Sanitized `500 server_error` without a bearer challenge. Keep provider response bodies, tokens, and secrets out of client responses and logs. |
 
 OAuth discovery and provider endpoints require direct HTTPS and reject redirects. HTTP is allowed for loopback issuer discovery and for loopback JWKS when the issuer also uses loopback HTTP. For issuers with a path, OpenID Connect discovery tries the well-known prefix before the well-known suffix.
@@ -48,7 +48,7 @@ Allowed browser origins can read `WWW-Authenticate`. OAuth uses the canonical re
 
 At initialization, discover and load the provider’s `jwks_uri`. Apply the same validation to the initial key set and every refresh. Cache only public signing keys that pass validation and that the runtime can import. The server supplies the permitted signing algorithms, and `jose` matches keys, imports public keys, and verifies the signature and JWT claims.
 
-When checking for usable keys, skip entries marked for uses other than signing and entries with a `key_ops` list that lacks `verify`. Skip unsupported entries, including keys with an unsupported `alg`, keys on the Ed448 curve, and keys the runtime rejects with `NotSupportedError`. Check the syntax of any explicit `alg` on every entry. Reject a candidate signing key whose type or curve is incompatible with its declared algorithm.
+Check every explicit `alg` for nonempty, visible ASCII before deciding whether it is supported. Skip entries marked for uses other than signing, entries with a `key_ops` list that lacks `verify`, and unsupported algorithms or curves such as Ed448. For candidate signing keys, check that the required public fields use canonical, unpadded base64url, enforce fixed lengths where the key format requires them, and reject private members. Then let `jose` import the key. Skip a candidate when the runtime reports `NotSupportedError`. Other import errors reject the whole set.
 
 | Provider key set | At initialization | During refresh |
 | --- | --- | --- |
@@ -73,13 +73,15 @@ When checking for usable keys, skip entries marked for uses other than signing a
 
 At initialization, require a direct HTTPS introspection endpoint from provider metadata and a configured client ID and secret. Use `client_secret_basic` if the provider advertises it or omits the method list. Otherwise, use `client_secret_post` when advertised. A malformed list or a list containing neither method fails initialization. Introspection starts during request verification and can handle opaque tokens or JWTs.
 
+Use an endpoint and credentials that report only access tokens as active. The server relies on the provider for that distinction. Verify the configuration with a still-valid refresh token from the same client and grant as a working access token. [OAuth token introspection](https://www.rfc-editor.org/rfc/rfc7662.html#section-2.2)
+
 Check the provider response in the order below. The first failure determines the response.
 
 | Condition | Expected result |
 | --- | --- |
 | Endpoint times out, fails at the network level, redirects, or returns a non-success status | Sanitized `500 server_error`. The five-second deadline includes reading the response body. |
 | Invalid JSON, non-object response, or missing or non-boolean `active` | Sanitized `500 server_error`. |
-| `active: false` | `401 invalid_token`. Other fields in an inactive response have no effect. |
+| `active: false`, including when the provider receives one of its refresh tokens | `401 invalid_token`. Other fields in an inactive response have no effect. |
 | `active: true` with any `cnf` claim | `401 invalid_token`, including when `token_type` is absent or another claim is malformed. |
 | `exp` or `nbf` is present and is nonnumeric or nonfinite | Sanitized `500 server_error`. |
 | `token_type` is present | Continue for `Bearer` case-insensitively. Return `401` for a well-formed non-Bearer type and a sanitized `500` for a malformed type. |
@@ -94,10 +96,54 @@ Every request that reaches introspection checks the provider again, even when th
 
 ## Verify the release candidate
 
-Verify that Vercel allows anonymous MCP requests when no mode is configured and `BRAVE_MCP_REQUIRE_AUTH` is unset or `false`. Verify that each removed standalone JWT setting fails HTTP initialization, including when blank or when another authentication mode is configured.
+Verify that standalone HTTP and Vercel allow anonymous MCP requests when only blank optional OAuth settings are present and `BRAVE_MCP_REQUIRE_AUTH` is unset or `false`. Verify that a partial OAuth configuration and every removed standalone JWT setting fail HTTP initialization even alongside a static key. Verify that stdio starts and warns when it inherits those settings.
 
-Run the same key fixtures at OAuth JWKS startup and during refresh. For a failed refresh, verify that a token signed by a known fresh key still works and that a new key works on the first retry after the provider recovers. Exercise invalid tokens, valid tokens missing scopes, and provider failures through `/mcp` to verify the HTTP status and challenge.
+Run the same key fixtures at OAuth JWKS startup and during refresh. At the exact ten-minute cache boundary, a failed refresh returns a sanitized `500` for a known key and the next request can retry. For a failed refresh while the cache is fresh, verify that known keys still work and that a new key works on the first retry after the provider recovers.
 
-Review the contract and implementation with an independent reviewer. Verify the same candidate as a versioned npm tarball, an unpacked MCP bundle (MCPB), a Docker image, and a Vercel deployment. Release requires zero open auth P1 or P2 findings, passing checks on all four surfaces, and a passing live ChatGPT OAuth smoke test.
+Review the contract and implementation with an independent reviewer. Release requires zero open auth P1 or P2 findings and passing checks on one fixed candidate. The publish workflow requires stdio, static bearer, OAuth JWKS, and OAuth introspection checks on the versioned npm tarball, unpacked MCP bundle, and Docker image. The introspection fixture accepts an active access token over HTTPS and reports the refresh token as inactive. The packaged server must reject the refresh token with `401`. Publication and MCP bundle upload also require recorded Vercel and ChatGPT results for the tagged commit.
 
-On ChatGPT.com, add the candidate’s public HTTPS `/mcp` endpoint with OAuth, sign in with one real provider, and run `brave_web_search`. Confirm that the successful tool request uses `MCP-Protocol-Version: 2026-07-28`. If the connection needs to stay signed in, the smoke test also requires a successful search after the original access token expires, without signing in again. Record the provider configuration and results as a working example. [OpenAI OAuth guide](https://developers.openai.com/plugins/build/auth) · [MCP SDK authorization guide](https://ts.sdk.modelcontextprotocol.io/v2/serving/authorization#verify-tokens-your-way)
+Deploy the same commit to Vercel and verify public discovery, the auth challenge, and an authenticated request. On ChatGPT.com, add a hosted HTTPS `/mcp` endpoint for that commit. Sign in with one real provider and run `brave_web_search`. Confirm that the successful tool request uses `MCP-Protocol-Version: 2026-07-28`. [Vercel verification guide](vercel.md) · [OpenAI OAuth guide](https://developers.openai.com/plugins/build/auth)
+
+If the hosted deployment uses introspection, obtain an access token and refresh token from the same client and grant. Use the access token for a successful MCP request. Before using or rotating the refresh token, present it to `/mcp` on the test deployment. Confirm that the configured introspection endpoint returns `active: false` with the deployment’s credentials and that `/mcp` returns `401 invalid_token`. Confirm that the refresh token was still valid when tested, for example by exchanging it successfully immediately afterward. Record redacted evidence for each result.
+
+If the connection needs to stay signed in, enable refresh grants for the ChatGPT client at the provider. Enable provider-side `offline_access` if the provider requires it. Wait until the original access token receives `401` on `/mcp`, accounting for JWKS clock tolerance or the provider’s introspection result. Confirm a successful `refresh_token` grant in the provider’s audit log and a subsequent successful ChatGPT tool call on revision `2026-07-28` without signing in again. Record timestamps and redacted audit event references. [MCP SDK authorization guide](https://ts.sdk.modelcontextprotocol.io/v2/serving/authorization#verify-tokens-your-way)
+
+### Record hosted verification
+
+Attach `auth-verification.json` to the draft GitHub release before publishing it. Record the full commit SHA, public endpoints, verification results, and non-secret evidence. The publish workflow checks that the SHA matches the tagged commit. Use the actual results in place of the example values below.
+
+```json
+{
+  "commit_sha": "full_candidate_commit_sha",
+  "vercel": {
+    "endpoint": "https://preview.example.com/mcp",
+    "result": "pass",
+    "evidence": "Deployment commit and auth check references"
+  },
+  "chatgpt": {
+    "endpoint": "https://preview.example.com/mcp",
+    "provider": "Provider name",
+    "strategy": "jwks",
+    "protocol_version": "2026-07-28",
+    "tool": "brave_web_search",
+    "result": "pass",
+    "evidence": "Sign-in and successful tool call references",
+    "renewal": { "required": false }
+  }
+}
+```
+
+For introspection, use `strategy: "introspect"` and include this object under `chatgpt.introspection` with the actual results.
+
+```json
+{
+  "same_client_and_grant": true,
+  "refresh_token_valid": true,
+  "access_token_status": 200,
+  "provider_active": false,
+  "refresh_token_status": 401,
+  "evidence": "Redacted references for the paired grant, token validity, introspection, and MCP requests"
+}
+```
+
+For persistent sign-in, record `renewal.required` as `true` and include `refresh_grant: "confirmed"`, `old_access_token_status: 401`, `tool_result: "pass"`, and an `evidence` string referencing the provider event and subsequent tool call. Keep tokens, authorization headers, client secrets, and personal account data out of the release asset.

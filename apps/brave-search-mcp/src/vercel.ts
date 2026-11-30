@@ -11,14 +11,13 @@ async function initializeHandler() {
     throw new Error('BRAVE_API_KEY environment variable is required');
 
   const featureConfig = resolveRuntimeConfig(process.env);
-  const auth = { ...featureConfig.auth, requireAuth: true };
-  validateHttpAuthConfig(auth, process.env, message => console.warn(message));
+  validateHttpAuthConfig(featureConfig.auth, message => console.warn(message));
   validateTransportGuardrailConfig(featureConfig.guardrail, true);
 
   const isUI = process.env.BRAVE_MCP_UI === 'true';
   return createHttpMcpApplication(
     () => new BraveMcpServer(apiKey, isUI, undefined, featureConfig).serverInstance,
-    auth,
+    featureConfig.auth,
   );
 }
 

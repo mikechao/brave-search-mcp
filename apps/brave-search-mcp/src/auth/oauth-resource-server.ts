@@ -64,11 +64,7 @@ async function createOAuthJwksTokenVerifier(
 
   const jwksUrl = parseAuthProviderUrl(jwksUri, 'OAuth auth startup error: jwks_uri', settings.issuerUrl.protocol === 'http:');
   const keys = await loadJsonWebKeySet(jwksUrl, signal);
-  return createJwksTokenVerifier(jwksUrl, keys, DEFAULT_CLOCK_SKEW_SECONDS, {
-    audience: settings.audience,
-    issuer,
-    typ: 'at+jwt',
-  }, settings.expectedResource);
+  return createJwksTokenVerifier(jwksUrl, keys, issuer, settings.audience, settings.expectedResource);
 }
 
 function createIntrospectionTokenVerifier(
@@ -102,6 +98,7 @@ function createIntrospectionTokenVerifier(
 
   return {
     async verifyAccessToken(token) {
+      // The provider must restrict these credentials to introspecting access tokens. The hint only guides its lookup.
       const params = new URLSearchParams({ token, token_type_hint: 'access_token' });
       const headers: Record<string, string> = {
         'accept': 'application/json',

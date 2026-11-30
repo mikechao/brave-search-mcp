@@ -260,22 +260,34 @@ describe('oauth resource server auth helper', () => {
     await expect(verifier.verifyAccessToken(wrongIssuerToken)).rejects.toMatchObject({ code: OAuthErrorCode.InvalidToken });
   });
 
-  it('supports RFC 7662 introspection with client authentication', async () => {
+  it.each([undefined, 'client_secret_basic', 'client_secret_post'])('supports RFC 7662 introspection with %s', async (method) => {
     const token = await createOAuthAccessToken();
     globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = toUrlString(input);
       if (url === `${OAUTH_FIXTURE_ISSUER}${OAUTH_FIXTURE_DISCOVERY_PATH}`) {
         return jsonResponse(buildOAuthAuthorizationServerMetadata({
           introspection_endpoint: OAUTH_FIXTURE_INTROSPECTION_ENDPOINT,
-          introspection_endpoint_auth_methods_supported: ['client_secret_basic'],
+          introspection_endpoint_auth_methods_supported: method ? [method] : undefined,
         }));
       }
       if (url === OAUTH_FIXTURE_INTROSPECTION_ENDPOINT) {
         expect(init?.method).toBe('POST');
         expect(init?.redirect).toBe('error');
-        const encodedCredentials = Buffer.from('+client%3A+id+:+secret%25%2Bvalue+').toString('base64');
-        expect((init?.headers as Record<string, string>).authorization).toBe(`Basic ${encodedCredentials}`);
-        expect(init?.body).toBe(`token=${encodeURIComponent(token)}&token_type_hint=access_token`);
+        const headers = new Headers(init?.headers);
+        const params = new URLSearchParams(String(init?.body));
+        expect(params.get('token')).toBe(token);
+        expect(params.get('token_type_hint')).toBe('access_token');
+        if (method === 'client_secret_post') {
+          expect(headers.has('authorization')).toBe(false);
+          expect(params.get('client_id')).toBe(' client: id ');
+          expect(params.get('client_secret')).toBe(' secret%+value ');
+        }
+        else {
+          const encodedCredentials = Buffer.from('+client%3A+id+:+secret%25%2Bvalue+').toString('base64');
+          expect(headers.get('authorization')).toBe(`Basic ${encodedCredentials}`);
+          expect(params.has('client_id')).toBe(false);
+          expect(params.has('client_secret')).toBe(false);
+        }
         return jsonResponse(buildOAuthIntrospectionResponse());
       }
       throw new Error(`Unexpected fetch ${url}`);

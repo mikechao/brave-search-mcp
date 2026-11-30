@@ -53,6 +53,7 @@ interface StartOAuthProviderStubOptions {
   host?: string;
   introspectionResponses?: Record<string, Record<string, unknown>>;
   port?: number;
+  onRequest?: () => void;
 }
 
 export async function createOAuthAccessToken(
@@ -115,6 +116,7 @@ export async function startOAuthProviderStub(options: StartOAuthProviderStubOpti
   let issuerBase = `http://${host}:${port}`;
 
   const server = createServer(async (req, res) => {
+    options.onRequest?.();
     const requestUrl = new URL(req.url ?? '/', `http://${req.headers.host}`);
 
     if (

@@ -15,12 +15,12 @@
 
 ## HTTP deployments
 
-- Set `BRAVE_MCP_AUTH_AUDIENCE` for JWT. If you configure `BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS`, use a non-negative safe integer.
-- Set `BRAVE_MCP_REQUIRE_AUTH` to `true` or `false`, or leave it unset. Unset unused provider URLs such as `BRAVE_MCP_JWKS_URI` or `BRAVE_MCP_OAUTH_ISSUER`.
+- Remove `BRAVE_MCP_JWKS_URI`, `BRAVE_MCP_AUTH_AUDIENCE`, and `BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS`. HTTP rejects all three settings, including blank values. Configure OAuth to keep using JWT access tokens.
+- Set `BRAVE_MCP_REQUIRE_AUTH=true` and configure OAuth or a static key to require authentication on standalone HTTP or Vercel. An unset flag or `false` allows anonymous access when no mode is configured.
 - Set `BRAVE_MCP_OAUTH_ISSUER` to the exact `issuer` value published by the provider's discovery metadata, including any trailing slash.
 - Use direct HTTPS URLs for OAuth discovery and remote signing keys. Plain HTTP remains available for loopback issuer and signing-key endpoints during local development.
 - Configure the client-facing HTTPS `/mcp` URL for OAuth, including behind a TLS-terminating proxy. Set `BRAVE_MCP_OAUTH_RESOURCE_URL` or use the URL itself as `BRAVE_MCP_OAUTH_AUDIENCE`. An opaque audience requires the resource URL alongside it.
-- With OAuth JWKS, configure the issuer to use the `at+jwt` or `application/at+jwt` protected header type. For other access token formats, configure introspection backed by a direct HTTPS endpoint that verifies access tokens.
-- Use bearer access tokens for JWT and OAuth authentication. Remove `offline_access` from `BRAVE_MCP_OAUTH_REQUIRED_SCOPES`. Clients can request it from the issuer for refresh tokens.
+- With OAuth JWKS, configure the issuer to use the `at+jwt` or `application/at+jwt` protected header type. For other access token formats, configure a direct HTTPS introspection endpoint and credentials that report only access tokens as active.
+- Use bearer access tokens for OAuth authentication. Remove `offline_access` from `BRAVE_MCP_OAUTH_REQUIRED_SCOPES`. Clients can request it from the issuer for refresh tokens.
 - Set `ALLOWED_ORIGINS` to the browser client hostnames on Vercel and non-loopback standalone HTTP deployments. Loopback standalone bindings allow loopback origins by default.
 - Remove `BRAVE_MCP_REQUEST_LIMIT` from standalone HTTP and Vercel deployments. The built-in cap applies to stdio connections.

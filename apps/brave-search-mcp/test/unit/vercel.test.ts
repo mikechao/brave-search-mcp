@@ -68,7 +68,6 @@ it('rejects a configured request cap on Vercel', async () => {
 });
 
 it.each([
-  ['BRAVE_MCP_JWKS_URI', OAUTH_FIXTURE_JWKS_URI, 'BRAVE_MCP_AUTH_AUDIENCE'],
   ['BRAVE_MCP_OAUTH_ISSUER', OAUTH_FIXTURE_ISSUER, 'BRAVE_MCP_OAUTH_AUDIENCE'],
 ] as const)('requires an audience for %s even when a static key is configured', async (setting, value, audienceSetting) => {
   vi.stubEnv(setting, value);
@@ -87,6 +86,58 @@ it.each([
     'MCP startup error:',
     expect.objectContaining({ message: expect.stringContaining(audienceSetting) }),
   );
+  expect(upstream).not.toHaveBeenCalled();
+});
+
+it.each([undefined, 'false'])('serves anonymous tools with only blank OAuth settings and requireAuth=%s', async (requireAuth) => {
+  vi.stubEnv('BRAVE_MCP_REQUIRE_AUTH', requireAuth);
+  vi.stubEnv('BRAVE_MCP_OAUTH_AUDIENCE', ' ');
+  vi.stubEnv('BRAVE_MCP_OAUTH_VERIFY_STRATEGY', '');
+  vi.stubEnv('BRAVE_MCP_OAUTH_CLIENT_ID', '');
+  vi.stubEnv('BRAVE_MCP_OAUTH_CLIENT_SECRET', '');
+  const upstream = vi.fn();
+  vi.stubGlobal('fetch', upstream);
+  const { default: handler } = await import('../../src/vercel.js');
+  const url = new URL('https://mcp.example.com/mcp');
+  const client = new Client(
+    { name: 'vercel-test', version: '1.0.0' },
+    { versionNegotiation: { mode: { pin: '2026-07-28' } } },
+  );
+  try {
+    await client.connect(new StreamableHTTPClientTransport(url, {
+      requestInit: { headers: { Host: url.host } },
+      fetch: (input, init) => handler.fetch(new Request(input, init)),
+    }));
+    const { tools } = await client.listTools();
+    expect(tools.map(tool => tool.name)).toContain(TOOL_NAMES.web);
+    expect(upstream).not.toHaveBeenCalled();
+  }
+  finally {
+    await client.close();
+  }
+});
+
+it.each([
+  ['BRAVE_MCP_OAUTH_AUDIENCE', 'partial-audience', 'auth.oauth.issuer is required'],
+  ['BRAVE_MCP_JWKS_URI', '', 'BRAVE_MCP_JWKS_URI'],
+  ['BRAVE_MCP_AUTH_AUDIENCE', '', 'BRAVE_MCP_AUTH_AUDIENCE'],
+  ['BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS', '', 'BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS'],
+])('rejects %s before falling back to a static key', async (name, value, diagnostic) => {
+  vi.stubEnv('BRAVE_MCP_HTTP_API_KEY', 'fixture-http-key');
+  vi.stubEnv(name, value);
+  const startupError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const upstream = vi.fn();
+  vi.stubGlobal('fetch', upstream);
+  const { default: handler } = await import('../../src/vercel.js');
+
+  const response = await handler.fetch(new Request('https://mcp.example.com/mcp', {
+    headers: { Host: 'mcp.example.com', Authorization: 'Bearer fixture-http-key' },
+  }));
+  expect(response.status).toBe(500);
+  await expect(response.json()).resolves.toEqual({ error: 'server_error' });
+  expect(startupError).toHaveBeenCalledWith('MCP startup error:', expect.objectContaining({
+    message: expect.stringContaining(diagnostic),
+  }));
   expect(upstream).not.toHaveBeenCalled();
 });
 
@@ -135,8 +186,8 @@ it.each(['discovery', 'JWKS'] as const)('retries Vercel initialization after OAu
   await expect(response.json()).resolves.toMatchObject({ resource: mcpUrl });
 });
 
-it('requires auth even when disabled in config and serves canonical OAuth through rewritten URLs', async () => {
-  vi.stubEnv('BRAVE_MCP_REQUIRE_AUTH', 'false');
+it('enforces required auth and serves canonical OAuth through rewritten URLs', async () => {
+  vi.stubEnv('BRAVE_MCP_REQUIRE_AUTH', 'true');
   vi.stubEnv('BRAVE_MCP_UI', 'true');
   const { default: handler } = await import('../../src/vercel.js');
   const startupError = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -178,13 +229,13 @@ it('requires auth even when disabled in config and serves canonical OAuth throug
   await expect(failedStartup.json()).resolves.toEqual({ error: 'server_error' });
   expect(startupError).toHaveBeenCalledWith(
     'MCP startup error:',
-    expect.objectContaining({ message: expect.stringContaining('BRAVE_MCP_REQUIRE_AUTH=true requires one of') }),
+    expect.objectContaining({ message: expect.stringContaining('BRAVE_MCP_REQUIRE_AUTH=true requires auth.httpApiKey or auth.oauth') }),
   );
 
   vi.stubEnv('BRAVE_MCP_OAUTH_ISSUER', OAUTH_FIXTURE_ISSUER);
   vi.stubEnv('BRAVE_MCP_OAUTH_RESOURCE_URL', mcpUrl.href);
   vi.stubEnv('BRAVE_MCP_OAUTH_REQUIRED_SCOPES', 'search:read');
-  vi.stubEnv('BRAVE_MCP_AUTH_AUDIENCE', 'old-jwt-audience');
+  vi.stubEnv('BRAVE_MCP_REQUIRE_AUTH', 'false');
   const search = vi.fn(() => Response.json({ query: { original: 'fixture query' }, web: { results: [] } }));
   const upstream = vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(input instanceof Request ? input.url : input);

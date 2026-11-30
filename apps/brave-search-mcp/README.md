@@ -179,32 +179,29 @@ HOST=127.0.0.1 ALLOWED_HOSTS=localhost,127.0.0.1,my-app.ngrok-free.app \
 
 #### HTTP authentication
 
-Standalone HTTP accepts anonymous requests when you leave authentication unconfigured. Vercel always requires an HTTP authentication mechanism. Any configured mechanism protects `/mcp`.
+Standalone HTTP and Vercel accept anonymous requests when authentication is optional and no mechanism is configured. Any configured mechanism protects `/mcp`.
 
 Set `BRAVE_MCP_REQUIRE_AUTH` to `true` or `false`, or leave it unset. Unset unused provider URLs instead of assigning empty values.
 
-| Variable                            | Required when                                   | Default if unset           | Purpose                                                                                |
-| ----------------------------------- | ----------------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------- |
-| `BRAVE_MCP_REQUIRE_AUTH`            | Optional                                        | `false` on standalone HTTP | Set to `true` to require an authentication mechanism at startup.                       |
-| `BRAVE_MCP_HTTP_API_KEY`            | Using static bearer authentication              | None                       | Sets the bearer key for incoming MCP requests. Use a key without whitespace or commas. |
-| `BRAVE_MCP_JWKS_URI`                | Configuring JSON Web Token (JWT) authentication | None                       | Sets the JSON Web Key Set (JWKS) endpoint for JWT verification.                        |
-| `BRAVE_MCP_AUTH_AUDIENCE`           | Using JWT authentication                        | None                       | Sets the expected JWT audience.                                                        |
-| `BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS` | Optional                                        | `30`                       | Sets the clock skew tolerance for JWT verification in seconds.                         |
-| `BRAVE_MCP_OAUTH_ISSUER`            | Configuring OAuth authentication                | None                       | Sets the OAuth issuer URL.                                                             |
-| `BRAVE_MCP_OAUTH_AUDIENCE`          | See OAuth requirements below                    | Resource URL, if set       | Sets the expected OAuth access token audience.                                         |
-| `BRAVE_MCP_OAUTH_RESOURCE_URL`      | See OAuth requirements below                    | None                       | Sets the public HTTPS MCP endpoint URL, including `/mcp`, for resource discovery.      |
-| `BRAVE_MCP_OAUTH_VERIFY_STRATEGY`   | Optional                                        | `jwks`                     | Chooses token verification by `jwks` or `introspect`.                                  |
-| `BRAVE_MCP_OAUTH_CLIENT_ID`         | Using introspection or setting a client secret  | None                       | Sets the OAuth client ID.                                                              |
-| `BRAVE_MCP_OAUTH_CLIENT_SECRET`     | Using introspection                             | None                       | Sets the OAuth client secret.                                                          |
-| `BRAVE_MCP_OAUTH_REQUIRED_SCOPES`   | Optional                                        | No required scopes         | Sets comma-separated scopes, such as `search:read`, that an OAuth token must include.  |
+| Variable                          | Required when                                  | Default if unset     | Purpose                                                                                |
+| --------------------------------- | ---------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------- |
+| `BRAVE_MCP_REQUIRE_AUTH`          | Optional                                       | `false`              | Set to `true` to require an authentication mechanism at startup.                       |
+| `BRAVE_MCP_HTTP_API_KEY`          | Using static bearer authentication             | None                 | Sets the bearer key for incoming MCP requests. Use a key without whitespace or commas. |
+| `BRAVE_MCP_OAUTH_ISSUER`          | Configuring OAuth authentication               | None                 | Sets the OAuth issuer URL.                                                             |
+| `BRAVE_MCP_OAUTH_AUDIENCE`        | See OAuth requirements below                   | Resource URL, if set | Sets the expected OAuth access token audience.                                         |
+| `BRAVE_MCP_OAUTH_RESOURCE_URL`    | See OAuth requirements below                   | None                 | Sets the public HTTPS MCP endpoint URL, including `/mcp`, for resource discovery.      |
+| `BRAVE_MCP_OAUTH_VERIFY_STRATEGY` | Optional                                       | `jwks`               | Chooses token verification by `jwks` or `introspect`.                                  |
+| `BRAVE_MCP_OAUTH_CLIENT_ID`       | Using introspection or setting a client secret | None                 | Sets the OAuth client ID.                                                              |
+| `BRAVE_MCP_OAUTH_CLIENT_SECRET`   | Using introspection                            | None                 | Sets the OAuth client secret.                                                          |
+| `BRAVE_MCP_OAUTH_REQUIRED_SCOPES` | Optional                                       | No required scopes   | Sets comma-separated scopes, such as `search:read`, that an OAuth token must include.  |
 
 OAuth on standalone HTTP and Vercel requires the public HTTPS `/mcp` URL. Set it in `BRAVE_MCP_OAUTH_RESOURCE_URL` or use the URL itself as `BRAVE_MCP_OAUTH_AUDIENCE`. Opaque audiences require a separate `BRAVE_MCP_OAUTH_RESOURCE_URL`.
 
-Use direct HTTPS URLs for the OAuth issuer and JWKS endpoints. Set `BRAVE_MCP_OAUTH_ISSUER` to the exact `issuer` value from the provider's discovery metadata, including any trailing slash. Plain HTTP is allowed for loopback JWT endpoints and loopback OAuth issuers with loopback JWKS endpoints.
+Use direct HTTPS URLs for the OAuth issuer and JSON Web Key Set (JWKS) endpoints. Set `BRAVE_MCP_OAUTH_ISSUER` to the exact `issuer` value from the provider's discovery metadata, including any trailing slash. A loopback HTTP issuer can advertise a loopback HTTP JWKS endpoint.
 
-OAuth JWKS verification requires `typ: at+jwt` or `typ: application/at+jwt` in the protected header. For providers that issue opaque or differently typed access tokens, use introspection with a provider that verifies the token is an access token. Introspection requires an HTTPS endpoint from issuer metadata that accepts requests directly. Configure the OAuth client ID and secret exactly as provided by the issuer, including any spaces.
+OAuth JWKS verification requires `typ: at+jwt` or `typ: application/at+jwt` in the protected header. For opaque or differently typed access tokens, use introspection with an endpoint and credentials that report only access tokens as active. Verify that a still-valid refresh token returns `active: false` from introspection and `401 invalid_token` on `/mcp`. Introspection requires a direct HTTPS endpoint from issuer metadata. Configure the OAuth client ID and secret exactly as provided by the issuer, including any spaces.
 
-Use bearer access tokens for JWT and OAuth authentication. Tokens bound to a DPoP key or a client certificate are rejected.
+Use bearer access tokens for OAuth authentication. The server rejects tokens bound to a DPoP key or a client certificate.
 
 #### Request limits and audit logging
 
@@ -224,7 +221,7 @@ For audit event examples and coverage, see the [audit logging and justification 
 
 ### HTTP authentication responses
 
-When multiple HTTP mechanisms are configured, the server selects OAuth first, JWT second, and the static key third. The selected mechanism alone verifies requests. Send a single `Authorization: Bearer <token>` header on `/mcp` requests.
+When you configure OAuth and a static key together, OAuth handles every `/mcp` request. Send a single `Authorization: Bearer <token>` header on `/mcp` requests.
 
 When static-key auth is selected, startup now fails for an explicitly empty key or a key containing whitespace, commas, or characters that HTTP headers cannot carry. Earlier versions ignored an empty `BRAVE_MCP_HTTP_API_KEY` and trimmed surrounding whitespace from configured keys. For anonymous HTTP, unset the variable, leave other auth mechanisms unset, and leave the auth startup requirement off.
 

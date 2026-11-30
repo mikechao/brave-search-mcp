@@ -15,7 +15,7 @@ import { startStreamableHttpServer } from '../../src/server-utils.js';
 import { BraveMcpServer } from '../../src/server.js';
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
 import { AuditLoggingInterceptor } from '../../src/tools/AuditLoggingInterceptor.js';
-import { createJwtFixtureToken, JWT_FIXTURE_AUDIENCE, JWT_FIXTURE_JWKS_URI, jwtFixtureJwks } from '../helpers/jwt-fixtures.js';
+import { createJwtFixtureToken, jwtFixtureJwks } from '../helpers/jwt-fixtures.js';
 import {
   buildOAuthAuthorizationServerMetadata,
   buildOAuthIntrospectionResponse,
@@ -35,7 +35,6 @@ const mcpUrl = new URL('https://mcp.example.com/mcp');
 const browserOrigin = 'https://browser.example.com';
 const metadataUrl = new URL('/.well-known/oauth-protected-resource', mcpUrl);
 const canonicalMetadataUrl = new URL(`${metadataUrl.pathname}/mcp`, mcpUrl);
-const jwt = { jwksUri: JWT_FIXTURE_JWKS_URI, audience: JWT_FIXTURE_AUDIENCE };
 const canonicalOAuth = { issuer: OAUTH_FIXTURE_ISSUER, resourceUrl: mcpUrl.href };
 const oauth = { ...canonicalOAuth, audience: OAUTH_FIXTURE_AUDIENCE };
 const oauthIntrospection = { ...oauth, verifyStrategy: 'introspect' as const, clientId: 'fixture-client', clientSecret: 'fixture-secret' };
@@ -44,21 +43,21 @@ const httpApiKey = 'fixture-http-key';
 describe('authentication on /mcp', () => {
   let braveSearch: ReturnType<typeof createMockBraveSearch>;
   const jwks = vi.fn<() => Promise<Response>>();
-  const introspect = vi.fn<() => Promise<Response>>();
+  const introspect = vi.fn<(token: string | null) => Promise<Response>>();
 
   beforeEach(() => {
     braveSearch = createMockBraveSearch();
     jwks.mockReset().mockImplementation(async () => Response.json(jwtFixtureJwks));
     introspect.mockReset().mockImplementation(async () => Response.json(buildOAuthIntrospectionResponse()));
     vi.spyOn(console, 'log').mockImplementation(() => {});
-    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : input.toString();
       if (url === `${OAUTH_FIXTURE_ISSUER}${OAUTH_FIXTURE_DISCOVERY_PATH}`)
         return Response.json(buildOAuthAuthorizationServerMetadata());
-      if (url === JWT_FIXTURE_JWKS_URI || url === OAUTH_FIXTURE_JWKS_URI)
+      if (url === OAUTH_FIXTURE_JWKS_URI)
         return jwks();
       if (url === OAUTH_FIXTURE_INTROSPECTION_ENDPOINT)
-        return introspect();
+        return introspect(new URLSearchParams(String(init?.body)).get('token'));
       throw new Error(`Unexpected fixture request to ${url}`);
     }));
   });
@@ -154,9 +153,9 @@ describe('authentication on /mcp', () => {
     expect(auditOutput).not.toContain(createHash('sha256').update(httpApiKey).digest('hex'));
   });
 
-  it('selects OAuth over JWT and static keys without falling back', async () => {
+  it('selects OAuth over static keys without falling back', async () => {
     vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    const fetchRequest = await startHttp({ oauth, jwt, httpApiKey });
+    const fetchRequest = await startHttp({ oauth, httpApiKey });
     const oauthToken = await createOAuthAccessToken();
     const jwtToken = await createJwtFixtureToken();
 
@@ -168,74 +167,97 @@ describe('authentication on /mcp', () => {
     expect(braveSearch.webSearch).toHaveBeenCalledTimes(1);
   });
 
-  it('selects JWT over static keys without falling back', async () => {
-    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    const fetchRequest = await startHttp({ jwt, httpApiKey });
-    const jwtToken = await createJwtFixtureToken();
-
-    await expect(callSearch(fetchRequest, `Bearer ${httpApiKey}`)).rejects.toMatchObject({ status: 401 });
-    expect(braveSearch.webSearch).not.toHaveBeenCalled();
-
-    await expect(callSearch(fetchRequest, `Bearer ${jwtToken}`)).resolves.not.toMatchObject({ isError: true });
-    expect(braveSearch.webSearch).toHaveBeenCalledTimes(1);
-  });
-
-  it.each([
-    { mode: 'standalone JWT', auth: { jwt }, createToken: createJwtFixtureToken },
-    { mode: 'OAuth JWKS', auth: { oauth }, createToken: createOAuthAccessToken },
-  ])('accepts usable $mode keys alongside unsupported signing keys', async ({ auth, createToken }) => {
-    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    const unsupportedKey = generateKeyPairSync('ed448').publicKey.export({ format: 'jwk' });
-    jwks.mockImplementation(async () => Response.json({ keys: [
-      { ...unsupportedKey, alg: 'EdDSA', use: 'sig', kid: 'unsupported-key' },
-      ...jwtFixtureJwks.keys,
-    ] }));
-
-    const fetchRequest = await startHttp(auth);
-    await expect(callSearch(fetchRequest, `Bearer ${await createToken()}`)).resolves.not.toMatchObject({ isError: true });
-    expect(braveSearch.webSearch).toHaveBeenCalledOnce();
-    expect(jwks).toHaveBeenCalledOnce();
-  });
-
-  it.each([
-    { mode: 'standalone JWT', auth: { jwt }, createToken: createJwtFixtureToken },
-    { mode: 'OAuth JWKS', auth: { oauth }, createToken: createOAuthAccessToken },
-  ])('rejects sender-constrained tokens in $mode', async ({ auth, createToken }) => {
-    const fetchRequest = await startHttp(auth);
+  it('rejects sender-constrained OAuth JWTs', async () => {
+    const fetchRequest = await startHttp({ oauth });
     for (const method of ['jkt', 'x5t#S256']) {
-      const token = await createToken({ cnf: { [method]: 'fixture-thumbprint' } });
+      const token = await createOAuthAccessToken({ cnf: { [method]: 'fixture-thumbprint' } });
       await expect(callSearch(fetchRequest, `Bearer ${token}`)).rejects.toMatchObject({ status: 401 });
     }
     expect(braveSearch.webSearch).not.toHaveBeenCalled();
   });
 
-  it.each([{ mode: 'standalone JWT', auth: { jwt } }, { mode: 'OAuth JWKS', auth: { oauth } }])(
-    'rejects non-signing algorithms before refreshing the keys in $mode',
-    async ({ auth }) => {
-      const encryptionKey = { ...jwtFixtureJwks.keys[0], alg: 'RSA-OAEP', kid: 'encryption-key' };
-      delete encryptionKey.use;
-      jwks.mockImplementation(async () => Response.json({ keys: [...jwtFixtureJwks.keys, encryptionKey] }));
-      const fetchRequest = await startHttp(auth);
-      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 30_001);
-      const header = Buffer.from(JSON.stringify({ alg: 'RSA-OAEP', kid: 'encryption-key' })).toString('base64url');
-      const token = `${header}.e30.AA`;
-      await expect(callSearch(fetchRequest, `Bearer ${token}`)).rejects.toMatchObject({ status: 401 });
-      expect(jwks).toHaveBeenCalledOnce();
-      expect(braveSearch.webSearch).not.toHaveBeenCalled();
-    },
-  );
+  it('rejects non-signing algorithms before refreshing the OAuth keys', async () => {
+    const encryptionKey = { ...jwtFixtureJwks.keys[0], alg: 'RSA-OAEP', kid: 'encryption-key' };
+    delete encryptionKey.use;
+    jwks.mockImplementation(async () => Response.json({ keys: [...jwtFixtureJwks.keys, encryptionKey] }));
+    const fetchRequest = await startHttp({ oauth });
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 30_001);
+    const header = Buffer.from(JSON.stringify({ alg: 'RSA-OAEP', kid: 'encryption-key' })).toString('base64url');
+    const token = `${header}.e30.AA`;
+    await expect(callSearch(fetchRequest, `Bearer ${token}`)).rejects.toMatchObject({ status: 401 });
+    expect(jwks).toHaveBeenCalledOnce();
+    expect(braveSearch.webSearch).not.toHaveBeenCalled();
+  });
 
   it.each([
-    { mode: 'standalone JWT', auth: { jwt } },
-    { mode: 'OAuth JWKS', auth: { oauth } },
-  ])('rejects undersized RSA keys and invalid alg metadata during $mode initialization', async ({ auth }) => {
-    const weakKey = generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({ format: 'jwk' });
-    jwks.mockImplementationOnce(async () => Response.json({ keys: [{ ...weakKey, alg: 'RS256' }] }));
-    await expect(createHttpHandler(vi.fn(), { auth })).rejects.toThrow('RSA signing key shorter than 2048 bits');
+    {
+      fixture: 'a usable key alongside Ed448',
+      keys: () => [
+        ...jwtFixtureJwks.keys,
+        { ...generateKeyPairSync('ed448').publicKey.export({ format: 'jwk' }), alg: 'EdDSA', use: 'sig' },
+      ],
+    },
+    {
+      fixture: 'a usable key alongside undersized RSA',
+      keys: () => [
+        ...jwtFixtureJwks.keys,
+        { ...generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({ format: 'jwk' }), alg: 'RS256' },
+      ],
+      error: 'RSA signing key shorter than 2048 bits',
+    },
+    ...([
+      ['an empty algorithm', { alg: '' }],
+      ['a null algorithm', { alg: null }],
+      ['a numeric algorithm', { alg: 0 }],
+      ['an algorithm with whitespace', { alg: 'RS256 ' }],
+      ['a non-ASCII algorithm', { alg: 'RŚ256' }],
+      ['a private RSA member', { p: 'AQ' }],
+      ['a malformed RSA modulus', { n: `!${jwtFixtureJwks.keys[0].n}` }],
+      ['missing RSA exponent material', { e: undefined }],
+    ] as const).map(([fixture, fields]) => ({
+      fixture,
+      keys: () => [...jwtFixtureJwks.keys, { ...jwtFixtureJwks.keys[0], ...fields }],
+      error: 'must contain importable public signing keys',
+    })),
+    { fixture: 'an empty key set', keys: () => [], error: 'must contain importable public signing keys' },
+  ])('applies the same OAuth JWKS policy at startup and refresh for $fixture', async ({ keys, error }) => {
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const data = { keys: keys() };
+    const now = Date.now();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(now);
+    const token = await createOAuthAccessToken({ expiresAt: Math.ceil(now / 1000) + 1_200 });
 
-    for (const alg of ['', null, 0, 'RS256 ']) {
-      jwks.mockImplementationOnce(async () => Response.json({ keys: [{ ...jwtFixtureJwks.keys[0], alg }] }));
-      await expect(createHttpHandler(vi.fn(), { auth })).rejects.toThrow('must contain importable public signing keys');
+    jwks.mockImplementationOnce(async () => Response.json(data));
+    if (error) {
+      await expect(createHttpHandler(vi.fn(), { auth: { oauth } })).rejects.toThrow(error);
+    }
+    else {
+      const fromStartup = await startHttp({ oauth });
+      await expect(callSearch(fromStartup, `Bearer ${token}`)).resolves.not.toMatchObject({ isError: true });
+    }
+
+    const fromRefresh = await startHttp({ oauth });
+    jwks.mockImplementationOnce(async () => Response.json(data));
+    vi.setSystemTime(now + 599_999);
+    await expect(callSearch(fromRefresh, `Bearer ${token}`)).resolves.not.toMatchObject({ isError: true });
+    expect(jwks).toHaveBeenCalledTimes(2);
+
+    vi.setSystemTime(now + 600_000);
+    if (error) {
+      const response = await fromRefresh(new Request(mcpUrl, {
+        method: 'POST',
+        headers: requestHeaders(`Bearer ${token}`),
+      }));
+      expect(response.status).toBe(500);
+      expect(response.headers.has('www-authenticate')).toBe(false);
+      await expect(response.json()).resolves.toEqual({ error: 'server_error', error_description: 'Internal Server Error' });
+      await expect(callSearch(fromRefresh, `Bearer ${token}`)).resolves.not.toMatchObject({ isError: true });
+      expect(jwks).toHaveBeenCalledTimes(4);
+    }
+    else {
+      await expect(callSearch(fromRefresh, `Bearer ${token}`)).resolves.not.toMatchObject({ isError: true });
+      expect(jwks).toHaveBeenCalledTimes(3);
     }
   });
 
@@ -644,19 +666,15 @@ describe('authentication on /mcp', () => {
     expect(braveSearch.webSearch).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { mode: 'JWT', auth: { jwt } },
-    { mode: 'OAuth', auth: { oauth } },
-  ])('challenges malformed compact tokens in $mode mode', async ({ auth }) => {
-    const fetchRequest = await startHttp(auth);
+  it('challenges malformed compact OAuth tokens', async () => {
+    const fetchRequest = await startHttp({ oauth });
     const [header, payload, signature] = (await createOAuthAccessToken()).split('.');
     const malformed = `${header}.é${payload.slice(1)}.${signature}`;
     const response = await fetchRequest(new Request(mcpUrl, { method: 'POST', headers: requestHeaders(`Bearer ${malformed}`) }));
 
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toContain('Bearer error="invalid_token"');
-    if ('oauth' in auth)
-      expect(response.headers.get('www-authenticate')).toContain(`resource_metadata="${canonicalMetadataUrl.href}"`);
+    expect(response.headers.get('www-authenticate')).toContain(`resource_metadata="${canonicalMetadataUrl.href}"`);
     await expect(response.json()).resolves.toMatchObject({ error: 'invalid_token' });
     expect(jwks).toHaveBeenCalledTimes(1);
     expect(braveSearch.webSearch).not.toHaveBeenCalled();
@@ -668,8 +686,8 @@ describe('authentication on /mcp', () => {
   ])('preserves the JWT expiry boundary for $exp', async ({ exp, lastAcceptedSecond }) => {
     vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     vi.useFakeTimers({ toFake: ['Date'] });
-    const fetchRequest = await startHttp({ jwt });
-    const header = `Bearer ${await createJwtFixtureToken({ issuedAt: Math.floor(exp) - 300, expiresAt: exp })}`;
+    const fetchRequest = await startHttp({ oauth });
+    const header = `Bearer ${await createOAuthAccessToken({ expiresAt: exp })}`;
 
     vi.setSystemTime(lastAcceptedSecond * 1000 + 999);
     await expect(callSearch(fetchRequest, header)).resolves.not.toMatchObject({ isError: true });
@@ -699,18 +717,53 @@ describe('authentication on /mcp', () => {
     expect(braveSearch.webSearch).toHaveBeenCalledTimes(1);
   });
 
-  it('accepts active introspection without expiry and checks the token on subsequent requests', async () => {
-    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    const active = buildOAuthIntrospectionResponse();
-    delete active.exp;
-    introspect.mockImplementation(async () => Response.json(active));
+  it('accepts a minimal active introspection response and checks the token on subsequent requests', async () => {
+    const audit = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    introspect.mockImplementation(async () => Response.json({ active: true, aud: OAUTH_FIXTURE_AUDIENCE }));
     const fetchRequest = await startHttp({ oauth: oauthIntrospection });
     const header = 'Bearer fixture-active-token';
 
     await expect(callSearch(fetchRequest, header)).resolves.not.toMatchObject({ isError: true });
+    expect(audit).toHaveBeenCalledWith(expect.stringContaining('"callerId":"oauth-introspection"'));
+    const scoped = await startHttp({ oauth: { ...oauthIntrospection, requiredScopes: ['search:read'] } });
+    const challenge = await scoped(new Request(mcpUrl, { method: 'POST', headers: requestHeaders(header) }));
+    expect(challenge.status).toBe(403);
+    await expect(challenge.json()).resolves.toMatchObject({ error: 'insufficient_scope' });
     introspect.mockImplementation(async () => Response.json({ active: false }));
     await expect(callSearch(fetchRequest, header)).rejects.toMatchObject({ status: 401 });
     expect(braveSearch.webSearch).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts access tokens and rejects refresh tokens from an access-only introspection endpoint', async () => {
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const fetchRequest = await startHttp({ oauth: oauthIntrospection });
+    introspect.mockImplementation(async token => Response.json(token === 'fixture-access-token'
+      ? { active: true, aud: OAUTH_FIXTURE_AUDIENCE }
+      : { active: false }));
+
+    await expect(callSearch(fetchRequest, 'Bearer fixture-access-token')).resolves.not.toMatchObject({ isError: true });
+    const response = await fetchRequest(new Request(mcpUrl, {
+      method: 'POST',
+      headers: requestHeaders('Bearer fixture-refresh-token'),
+    }));
+    expect(response.status).toBe(401);
+    expect(response.headers.get('www-authenticate')).toContain(`resource_metadata="${canonicalMetadataUrl.href}"`);
+    expect(introspect).toHaveBeenLastCalledWith('fixture-refresh-token');
+    expect(braveSearch.webSearch).toHaveBeenCalledOnce();
+  });
+
+  it.each(['bad:token', 'bad=token', 'badé', '==='])('rejects malformed OAuth bearer credentials %s before introspection', async (token) => {
+    const fetchRequest = await startHttp({ oauth: oauthIntrospection });
+    introspect.mockRejectedValue(new Error('Fixture provider outage'));
+
+    const response = await fetchRequest(new Request(mcpUrl, {
+      method: 'POST',
+      headers: requestHeaders(`Bearer ${token}`),
+    }));
+    expect(response.status).toBe(401);
+    expect(response.headers.get('www-authenticate')).toContain(`resource_metadata="${canonicalMetadataUrl.href}"`);
+    await expect(response.json()).resolves.toMatchObject({ error: 'invalid_token' });
+    expect(introspect).not.toHaveBeenCalled();
   });
 
   it('accepts an omitted introspection token type and rejects a non-Bearer token type', async () => {
@@ -730,7 +783,12 @@ describe('authentication on /mcp', () => {
   it('rejects sender-constrained introspection results even when token_type is omitted', async () => {
     const fetchRequest = await startHttp({ oauth: oauthIntrospection });
     for (const cnf of [{ jkt: 'fixture-thumbprint' }, { 'x5t#S256': 'fixture-thumbprint' }]) {
-      introspect.mockImplementation(async () => Response.json({ ...buildOAuthIntrospectionResponse(), cnf, token_type: undefined }));
+      introspect.mockImplementation(async () => Response.json({
+        ...buildOAuthIntrospectionResponse(),
+        cnf,
+        exp: 'malformed time claim',
+        token_type: undefined,
+      }));
       await expect(callSearch(fetchRequest, 'Bearer fixture-token')).rejects.toMatchObject({ status: 401 });
     }
     expect(braveSearch.webSearch).not.toHaveBeenCalled();
@@ -744,20 +802,24 @@ describe('authentication on /mcp', () => {
     introspect
       .mockRejectedValueOnce(new Error(`Upstream error for ${rawToken}`))
       .mockImplementationOnce(async () => Response.json({ error: rawToken }, { status: 503 }))
+      .mockImplementationOnce(async () => new Response(rawToken))
+      .mockImplementationOnce(async () => Response.json({ active: rawToken }))
       .mockImplementationOnce(async () => Response.json({ ...buildOAuthIntrospectionResponse(), exp: rawToken }));
 
     const malformedTypes = [null, false, 0, '', ' ', 'Bearer ', 'Bearer token', 'Bearer\n', { detail: rawToken }];
     for (const token_type of malformedTypes)
       introspect.mockImplementationOnce(async () => Response.json({ ...buildOAuthIntrospectionResponse(), token_type }));
 
-    for (let attempt = 0; attempt < 3 + malformedTypes.length; attempt++) {
+    for (let attempt = 0; attempt < 5 + malformedTypes.length; attempt++) {
       const response = await fetchRequest(new Request(mcpUrl, { method: 'POST', headers: requestHeaders(`Bearer ${rawToken}`) }));
       expect(response.status).toBe(500);
       expect(response.headers.get('access-control-allow-origin')).toBe('*');
+      expect(response.headers.has('www-authenticate')).toBe(false);
       await expect(response.json()).resolves.toEqual({ error: 'server_error', error_description: 'Internal Server Error' });
     }
     expect(JSON.stringify([...stderr.mock.calls, ...consoleError.mock.calls.map(args => args.map(String))])).not.toContain(rawToken);
     expect(braveSearch.webSearch).not.toHaveBeenCalled();
+    await expect(callSearch(fetchRequest, 'Bearer fixture-active-token')).resolves.not.toMatchObject({ isError: true });
   });
 
   it('bounds introspection through body parsing and accepts a later request after recovery', async () => {
@@ -792,8 +854,8 @@ describe('authentication on /mcp', () => {
     { failure: 'returns 503', respond: async () => new Response('Fixture JWKS upstream error', { status: 503 }) },
     { failure: 'returns malformed keys', respond: async () => Response.json({ keys: null }) },
   ])('returns a sanitized server error when a runtime JWKS request $failure', async ({ respond }) => {
-    const token = await createJwtFixtureToken();
-    const fetchRequest = await startHttp({ jwt });
+    const token = await createOAuthAccessToken();
+    const fetchRequest = await startHttp({ oauth });
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 600_001);
     jwks.mockImplementationOnce(respond);
 
@@ -840,13 +902,10 @@ describe('authentication on /mcp', () => {
     }
   });
 
-  it.each([
-    { mode: 'standalone JWT', auth: { jwt }, createToken: createJwtFixtureToken },
-    { mode: 'OAuth JWKS', auth: { oauth }, createToken: createOAuthAccessToken },
-  ])('preserves known keys and retries immediately after an invalid JWKS refresh in $mode', async ({ auth, createToken }) => {
+  it('preserves known OAuth keys and retries immediately after an invalid JWKS refresh', async () => {
     vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    const fetchRequest = await startHttp(auth);
-    const cachedToken = await createToken();
+    const fetchRequest = await startHttp({ oauth });
+    const cachedToken = await createOAuthAccessToken();
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 30_001);
     const pair = await generateKeyPair('RS256');
     const rotatedKey = { ...await exportJWK(pair.publicKey), kid: 'rotated-key', alg: 'RS256' };

@@ -8,7 +8,6 @@ export type AuthSource
     | 'stdio-process'
     | 'stdio-env'
     | 'http-api-key'
-    | 'jwt'
     | 'oauth'
     | 'mtls';
 

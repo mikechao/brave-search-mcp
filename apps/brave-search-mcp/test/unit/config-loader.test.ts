@@ -25,28 +25,34 @@ describe('config-loader', () => {
     expect(() => resolveRuntimeConfig({ BRAVE_MCP_REQUIRE_AUTH: value })).toThrow('BRAVE_MCP_REQUIRE_AUTH must be true or false');
   });
 
-  it.each(['BRAVE_MCP_JWKS_URI', 'BRAVE_MCP_OAUTH_ISSUER'])('rejects an explicitly blank %s before falling back', (name) => {
+  it.each(['BRAVE_MCP_OAUTH_ISSUER', 'BRAVE_MCP_OAUTH_RESOURCE_URL', 'BRAVE_MCP_OAUTH_REQUIRED_SCOPES'])('rejects an explicitly blank %s before falling back', (name) => {
     for (const value of ['', ' \t ']) {
       expect(() => resolveRuntimeConfig({ [name]: value })).toThrow(`${name} must not be empty`);
       expect(() => resolveRuntimeConfig({ [name]: value, BRAVE_MCP_HTTP_API_KEY: 'fixture-static-key' })).toThrow(`${name} must not be empty`);
     }
   });
 
-  it('ignores stale JWT settings when OAuth is configured', () => {
-    const env = {
-      BRAVE_MCP_AUTH_AUDIENCE: 'old-jwt-audience',
-      BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS: '9007199254740992',
-    };
-    expect(() => resolveRuntimeConfig(env)).toThrow('auth.jwt.jwksUri is required');
-    const { auth } = resolveRuntimeConfig({
-      ...env,
-      BRAVE_MCP_OAUTH_ISSUER: OAUTH_FIXTURE_ISSUER,
-      BRAVE_MCP_OAUTH_AUDIENCE: OAUTH_FIXTURE_AUDIENCE,
-      BRAVE_MCP_OAUTH_RESOURCE_URL: OAUTH_FIXTURE_RESOURCE_URL,
-    });
-    expect(auth.oauth?.issuer).toBe(OAUTH_FIXTURE_ISSUER);
-    expect(auth.jwt).toBeUndefined();
+  it('treats blank optional OAuth settings as unset', () => {
+    expect(resolveRuntimeConfig({
+      BRAVE_MCP_OAUTH_AUDIENCE: ' ',
+      BRAVE_MCP_OAUTH_VERIFY_STRATEGY: '',
+      BRAVE_MCP_OAUTH_CLIENT_ID: '',
+      BRAVE_MCP_OAUTH_CLIENT_SECRET: '',
+    }).auth).toEqual({});
   });
+
+  it.each(['BRAVE_MCP_JWKS_URI', 'BRAVE_MCP_AUTH_AUDIENCE', 'BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS'])(
+    'rejects removed %s with or without another HTTP auth mode',
+    (name) => {
+      for (const auth of [{}, { BRAVE_MCP_HTTP_API_KEY: 'fixture-static-key' }, {
+        BRAVE_MCP_OAUTH_ISSUER: OAUTH_FIXTURE_ISSUER,
+        BRAVE_MCP_OAUTH_RESOURCE_URL: OAUTH_FIXTURE_RESOURCE_URL,
+      }]) {
+        expect(() => resolveRuntimeConfig({ ...auth, [name]: '' }))
+          .toThrow(`standalone JWT authentication was removed. Unset ${name}`);
+      }
+    },
+  );
 
   it('uses guardrail defaults for malformed numeric values', () => {
     const featureConfig = resolveRuntimeConfig({
@@ -66,39 +72,6 @@ describe('config-loader', () => {
     });
     expect(featureConfig.server.allowedHosts).toEqual(['localhost', '127.0.0.1']);
     expect(featureConfig.server.allowedOrigins).toEqual(['browser.example.com', 'admin.example.com']);
-  });
-
-  it('builds JWT auth config without disturbing unrelated config', () => {
-    const featureConfig = resolveRuntimeConfig({
-      BRAVE_MCP_JWKS_URI: 'https://env-idp.example.com/.well-known/jwks.json',
-      BRAVE_MCP_AUTH_AUDIENCE: 'env-audience',
-      BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS: '45',
-      ALLOWED_HOSTS: 'localhost',
-    });
-
-    expect(featureConfig.auth.jwt).toEqual({
-      jwksUri: 'https://env-idp.example.com/.well-known/jwks.json',
-      audience: 'env-audience',
-      clockSkewSeconds: 45,
-    });
-    expect(featureConfig.server.allowedHosts).toEqual(['localhost']);
-  });
-
-  it.each(['-1', '1.5', '', '9007199254740992'])('rejects malformed JWT clock skew %j', (value) => {
-    expect(() => resolveRuntimeConfig({
-      BRAVE_MCP_JWKS_URI: 'https://env-idp.example.com/.well-known/jwks.json',
-      BRAVE_MCP_AUTH_AUDIENCE: 'env-audience',
-      BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS: value,
-    })).toThrow('BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS must be a non-negative safe integer');
-  });
-
-  it('accepts zero clock skew for standalone JWT', () => {
-    const { auth } = resolveRuntimeConfig({
-      BRAVE_MCP_JWKS_URI: 'https://env-idp.example.com/.well-known/jwks.json',
-      BRAVE_MCP_AUTH_AUDIENCE: 'env-audience',
-      BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS: '0',
-    });
-    expect(auth.jwt?.clockSkewSeconds).toBe(0);
   });
 
   it('builds OAuth auth config without disturbing unrelated config', () => {

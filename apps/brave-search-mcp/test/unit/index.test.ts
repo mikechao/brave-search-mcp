@@ -151,7 +151,7 @@ describe('index entrypoint', () => {
     await importIndexModule();
 
     expect(consoleErrorSpy).toHaveBeenCalledWith(
-      'Error: BRAVE_MCP_REQUIRE_AUTH=true requires one of auth.httpApiKey, auth.jwt, or auth.oauth in HTTP mode',
+      'Error: BRAVE_MCP_REQUIRE_AUTH=true requires auth.httpApiKey or auth.oauth in HTTP mode',
     );
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(mockState.startServerMock).not.toHaveBeenCalled();
@@ -168,29 +168,9 @@ describe('index entrypoint', () => {
     expect(mockState.startServerMock).toHaveBeenCalledTimes(1);
   });
 
-  it('warns in http mode when both JWT and static API key auth are configured', async () => {
+  it('warns in http mode when OAuth takes precedence over static API key auth', async () => {
     const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     process.argv = ['node', 'index.js', '--http'];
-    mockState.resolveRuntimeConfigMock.mockReturnValue({
-      ...createFeatureConfig(),
-      auth: {
-        httpApiKey: 'legacy-api-key',
-        jwt: { jwksUri: 'https://idp.example.com/.well-known/jwks.json' },
-      },
-    });
-
-    await importIndexModule();
-
-    expect(consoleWarnSpy).toHaveBeenCalledWith(
-      'Warning: auth.httpApiKey is ignored in HTTP mode because auth.jwt takes precedence',
-    );
-    expect(mockState.startServerMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('warns in http mode when OAuth takes precedence over JWT and static API key auth', async () => {
-    const consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    process.argv = ['node', 'index.js', '--http'];
-    vi.stubEnv('BRAVE_MCP_AUTH_AUDIENCE', 'old-jwt-audience');
     mockState.resolveRuntimeConfigMock.mockReturnValue({
       ...createFeatureConfig(),
       auth: {
@@ -201,9 +181,6 @@ describe('index entrypoint', () => {
 
     await importIndexModule();
 
-    expect(consoleWarnSpy).toHaveBeenCalledWith(
-      'Warning: auth.jwt is ignored in HTTP mode because auth.oauth takes precedence',
-    );
     expect(consoleWarnSpy).toHaveBeenCalledWith(
       'Warning: auth.httpApiKey is ignored in HTTP mode because auth.oauth takes precedence',
     );

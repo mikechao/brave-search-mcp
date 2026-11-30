@@ -4,7 +4,6 @@ import privateJwk from '../fixtures/jwt/private.jwk.json';
 import publicJwks from '../fixtures/jwt/public.jwks.json';
 
 export const JWT_FIXTURE_AUDIENCE = 'brave-search-mcp';
-export const JWT_FIXTURE_JWKS_URI = 'http://127.0.0.1:4010/.well-known/jwks.json';
 export const JWT_FIXTURE_SUBJECT = 'tenant-7';
 
 export const jwtFixtureJwks = publicJwks as JSONWebKeySet;

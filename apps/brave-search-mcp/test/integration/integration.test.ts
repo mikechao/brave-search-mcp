@@ -2,9 +2,10 @@ import type { Client } from '@modelcontextprotocol/client';
 import { execFile } from 'node:child_process';
 import process from 'node:process';
 import { promisify } from 'node:util';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
-import { OAUTH_FIXTURE_AUDIENCE, OAUTH_FIXTURE_ISSUER, OAUTH_FIXTURE_JWKS_PATH, OAUTH_FIXTURE_RESOURCE_URL, startOAuthProviderStub } from '../helpers/oauth-fixtures.js';
+import { OAUTH_FIXTURE_AUDIENCE, OAUTH_FIXTURE_ISSUER, OAUTH_FIXTURE_RESOURCE_URL, startOAuthProviderStub } from '../helpers/oauth-fixtures.js';
 import { connectStdio } from '../helpers/v2-stdio-client.js';
 
 const run = promisify(execFile);
@@ -12,19 +13,44 @@ const run = promisify(execFile);
 it.each([
   { transport: 'default stdio', flags: [] },
   { transport: 'explicit --stdio', flags: ['--stdio'] },
-])('starts $transport with inherited HTTP OAuth settings', async ({ flags }) => {
-  const client = await connectStdio({
+])('starts $transport and warns about inherited HTTP auth settings', async ({ flags }) => {
+  const upstream = vi.fn();
+  const provider = await startOAuthProviderStub({ port: 0, onRequest: upstream });
+  const transport = new StdioClientTransport({
     command: process.execPath,
     args: ['dist/index.js', ...flags],
-    env: { BRAVE_API_KEY: 'fixture-brave-key', BRAVE_MCP_OAUTH_ISSUER: OAUTH_FIXTURE_ISSUER },
-    stderr: 'ignore',
+    env: {
+      BRAVE_API_KEY: 'fixture-brave-key',
+      BRAVE_MCP_REQUIRE_AUTH: 'invalid',
+      BRAVE_MCP_OAUTH_ISSUER: provider.issuer,
+      BRAVE_MCP_OAUTH_AUDIENCE: ' ',
+      BRAVE_MCP_OAUTH_VERIFY_STRATEGY: '',
+      BRAVE_MCP_OAUTH_CLIENT_ID: '',
+      BRAVE_MCP_OAUTH_CLIENT_SECRET: '',
+      BRAVE_MCP_JWKS_URI: '',
+      BRAVE_MCP_AUTH_AUDIENCE: '',
+      BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS: '',
+    },
+    stderr: 'pipe',
+  });
+  let stderr = '';
+  transport.stderr?.on('data', (chunk) => {
+    stderr += String(chunk);
   });
   try {
-    const { tools } = await client.listTools();
-    expect(tools.map(tool => tool.name)).toContain(TOOL_NAMES.web);
+    const client = await connectStdio(transport);
+    try {
+      await vi.waitFor(() => expect(stderr).toContain('HTTP auth configuration is ignored in stdio mode'));
+      const { tools } = await client.listTools();
+      expect(tools.map(tool => tool.name)).toContain(TOOL_NAMES.web);
+      expect(upstream).not.toHaveBeenCalled();
+    }
+    finally {
+      await client.close();
+    }
   }
   finally {
-    await client.close();
+    await provider.close();
   }
 });
 
@@ -35,7 +61,7 @@ it('exits before listening when HTTP auth is required without a configured mecha
   })).rejects.toMatchObject({
     code: 1,
     stdout: '',
-    stderr: expect.stringContaining('BRAVE_MCP_REQUIRE_AUTH=true requires one of auth.httpApiKey, auth.jwt, or auth.oauth'),
+    stderr: expect.stringContaining('BRAVE_MCP_REQUIRE_AUTH=true requires auth.httpApiKey or auth.oauth'),
   });
 });
 
@@ -51,19 +77,15 @@ it.each([
     error: 'OAuth requires the public HTTPS /mcp URL',
   },
   {
-    problem: 'JWT auth has no expected audience',
-    env: { BRAVE_MCP_JWKS_URI: OAUTH_FIXTURE_ISSUER + OAUTH_FIXTURE_JWKS_PATH },
-    error: 'BRAVE_MCP_AUTH_AUDIENCE is required',
+    problem: 'OAuth audience is configured without an issuer alongside a static key',
+    env: { BRAVE_MCP_OAUTH_AUDIENCE: OAUTH_FIXTURE_AUDIENCE, BRAVE_MCP_HTTP_API_KEY: 'fixture-http-key' },
+    error: 'auth.oauth.issuer is required',
   },
-  {
-    problem: 'JWT clock skew is malformed',
-    env: {
-      BRAVE_MCP_JWKS_URI: OAUTH_FIXTURE_ISSUER + OAUTH_FIXTURE_JWKS_PATH,
-      BRAVE_MCP_AUTH_AUDIENCE: OAUTH_FIXTURE_AUDIENCE,
-      BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS: '-1',
-    },
-    error: 'BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS must be a non-negative safe integer',
-  },
+  ...['BRAVE_MCP_JWKS_URI', 'BRAVE_MCP_AUTH_AUDIENCE', 'BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS'].map(name => ({
+    problem: `removed ${name} is blank alongside a static key`,
+    env: { [name]: '', BRAVE_MCP_HTTP_API_KEY: 'fixture-http-key' },
+    error: `standalone JWT authentication was removed. Unset ${name}`,
+  })),
   {
     problem: 'a request cap is configured',
     env: { BRAVE_MCP_REQUEST_LIMIT: '1', BRAVE_MCP_HTTP_API_KEY: 'fixture-http-key' },
@@ -80,29 +102,31 @@ it.each([
   });
 });
 
-it.each([
-  { problem: 'overflows', value: '9'.repeat(309) },
-  { problem: 'exceeds the safe integer range', value: '9007199254740992' },
-])('exits before listening when the JWT clock skew $problem', async ({ value }) => {
-  const provider = await startOAuthProviderStub({ port: 0 });
+it.each([undefined, 'false'])('starts standalone HTTP with blank OAuth settings and requireAuth=%s', async (requireAuth) => {
+  const startup = run(process.execPath, ['dist/index.js', '--http'], {
+    env: {
+      BRAVE_API_KEY: 'fixture-brave-key',
+      BRAVE_MCP_REQUIRE_AUTH: requireAuth,
+      BRAVE_MCP_OAUTH_AUDIENCE: ' ',
+      BRAVE_MCP_OAUTH_VERIFY_STRATEGY: '',
+      BRAVE_MCP_OAUTH_CLIENT_ID: '',
+      BRAVE_MCP_OAUTH_CLIENT_SECRET: '',
+      HOST: '127.0.0.1',
+      PORT: '0',
+    },
+    timeout: 3000,
+  });
+  const stopped = startup.catch(() => {});
+  let stdout = '';
+  startup.child.stdout?.on('data', (chunk) => {
+    stdout += String(chunk);
+  });
   try {
-    await expect(run(process.execPath, ['dist/index.js', '--http'], {
-      env: {
-        BRAVE_API_KEY: 'fixture-brave-key',
-        BRAVE_MCP_JWKS_URI: `${provider.issuer}${OAUTH_FIXTURE_JWKS_PATH}`,
-        BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS: value,
-        HOST: '127.0.0.1',
-        PORT: '0',
-      },
-      timeout: 3000,
-    })).rejects.toMatchObject({
-      code: 1,
-      stdout: '',
-      stderr: expect.stringContaining('BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS must be a non-negative safe integer'),
-    });
+    await vi.waitFor(() => expect(stdout).toContain('Server listening on http://127.0.0.1:0/mcp'), { timeout: 3000 });
   }
   finally {
-    await provider.close();
+    startup.child.kill();
+    await stopped;
   }
 });
 

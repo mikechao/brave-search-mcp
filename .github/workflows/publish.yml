@@ -1,8 +1,63 @@
 name: Publish to NPM
 on:
   release:
-    types: [created]
+    types: [published]
 jobs:
+  verify-hosted-auth:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Verify hosted auth evidence for this release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/hosted-auth"
+          mkdir -p "$evidence"
+          gh release download --pattern auth-verification.json --dir "$evidence" -- "$RELEASE_TAG"
+          jq -e --arg sha "$GITHUB_SHA" '
+            def evidence: type == "string" and test("\\S");
+            def endpoint: type == "string" and test("^https://[^/?#@[:space:]]+/mcp$");
+            .commit_sha == $sha
+            and (.vercel | .result == "pass" and (.endpoint | endpoint) and (.evidence | evidence))
+            and (.chatgpt |
+              .result == "pass"
+              and (.endpoint | endpoint)
+              and .protocol_version == "2026-07-28"
+              and .tool == "brave_web_search"
+              and (.provider | evidence)
+              and (.evidence | evidence)
+              and (
+                .strategy == "jwks"
+                or (.strategy == "introspect" and (.introspection |
+                  .same_client_and_grant == true
+                  and .refresh_token_valid == true
+                  and .access_token_status == 200
+                  and .provider_active == false
+                  and .refresh_token_status == 401
+                  and (.evidence | evidence)
+                ))
+              )
+              and (.renewal |
+                .required == false or (
+                  .required == true
+                  and .refresh_grant == "confirmed"
+                  and .old_access_token_status == 401
+                  and .tool_result == "pass"
+                  and (.evidence | evidence)
+                )
+              )
+            )
+          ' "$evidence/auth-verification.json" >/dev/null
+
+  docker-auth:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/docker-build.yml
+
   prepare-release:
     runs-on: ubuntu-latest
     permissions:
@@ -19,7 +74,13 @@ jobs:
           pnpm run build
         working-directory: apps/brave-search-mcp
       - name: Pack npm tarball and MCPB
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          test "$RELEASE_TAG" = "v$version"
+          test "$version" = "$(node -p 'require("./manifest.json").version')"
           mkdir -p "$RUNNER_TEMP/release-artifacts"
           node scripts/rewrite-workspace-dep.js
           npm pack --pack-destination "$RUNNER_TEMP/release-artifacts"
@@ -30,6 +91,9 @@ jobs:
           set -euo pipefail
 
           scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          http_smoke="$GITHUB_WORKSPACE/apps/brave-search-mcp/scripts/smoke-http-auth.mjs"
+          sh "$GITHUB_WORKSPACE/apps/brave-search-mcp/scripts/generate-smoke-tls.sh" "$scratch/tls"
           mkdir -p "$scratch/npm" "$scratch/mcpb"
           printf '%s\n' '{"private":true}' > "$scratch/npm/package.json"
           tarballs=("$RUNNER_TEMP/release-artifacts/"*.tgz)
@@ -45,8 +109,10 @@ jobs:
 
           cd "$scratch/npm"
           smoke_test ./node_modules/.bin/brave-search-mcp
+          node "$http_smoke" "$scratch/tls" ./node_modules/.bin/brave-search-mcp
           cd "$scratch/mcpb"
           smoke_test node dist/index.js
+          node "$http_smoke" "$scratch/tls" node dist/index.js
       - uses: actions/upload-artifact@v4
         with:
           name: release-artifacts
@@ -54,7 +120,7 @@ jobs:
           if-no-files-found: error
 
   publish-to-npm:
-    needs: prepare-release
+    needs: [verify-hosted-auth, docker-auth, prepare-release]
     runs-on: ubuntu-latest
     permissions:
       contents: read
