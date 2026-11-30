@@ -1,6 +1,6 @@
 # Deploy Brave Search MCP to Vercel
 
-Deploy the Brave Search Model Context Protocol (MCP) server from GitHub in your browser. Use the Vercel CLI to check the deployed endpoint, then run a search from your MCP client.
+Deploy the Brave Search Model Context Protocol (MCP) server from GitHub in your browser. For an existing Vercel project, use the Vercel CLI to deploy with OAuth and verify the production endpoint.
 
 ## Deploy from GitHub
 
@@ -26,7 +26,7 @@ vercel curl https://your-project.vercel.app/mcp -- --include
 
 For a server with authentication, expect HTTP `401` and a `WWW-Authenticate: Bearer` header. Add the same `/mcp` URL to your client as a Streamable HTTP server.
 
-If you set `BRAVE_MCP_HTTP_API_KEY`, set `Authorization` to `Bearer your_mcp_key_here` using that key. For OAuth, sign in through your MCP client. Run `brave_web_search` to confirm you get search results.
+For bearer-key authentication, set `Authorization` to `Bearer your_mcp_key_here` using `BRAVE_MCP_HTTP_API_KEY`. For OAuth, sign in through your MCP client. Run `brave_web_search` to confirm you get search results.
 
 ## Import from the Vercel dashboard
 
@@ -46,6 +46,51 @@ Set these environment variables when you import the project or under **Project S
 - To restrict the hostnames clients can use to reach the server, list them in `ALLOWED_HOSTS`.
 - If browser clients connect directly to `/mcp`, list their hostnames in `ALLOWED_ORIGINS`. By default, `/mcp` rejects requests with browser origins.
 - To serve widget resources, set `BRAVE_MCP_UI=true`.
+
+## Deploy to production with OAuth using the CLI
+
+Use these steps to enable OAuth on an existing Vercel project. Run the commands from the repository root with a current Vercel CLI. If you need to sign in, run `vercel login` and approve the request in your browser. If your checkout needs linking, run `vercel link` and select your existing project. [Vercel CLI setup](https://vercel.com/docs/cli) · [Link a project](https://vercel.com/docs/cli/project-linking)
+
+### Configure your OAuth provider
+
+Register the public HTTPS `/mcp` URL on your production domain as the API resource and token audience. Grant your MCP client access to that resource. Copy the exact `issuer` value from your provider’s discovery document, including any trailing slash. [OAuth settings](../README.md#http-authentication)
+
+For Auth0, create a custom API with the `/mcp` URL as its **Identifier**. Choose the **RFC 9068** token profile and **RS256** signing. Under the tenant’s **Settings → Advanced**, enable **Resource Parameter Compatibility Profile** and **Include Issuer in Authorization Responses**. [Auth0 MCP setup](https://auth0.com/ai/docs/mcp/get-started/authorization-for-your-mcp-server)
+
+For interactive sign-in, set **User-delegated Access** to **Per-app authorization** and **Client Access** to **No apps allowed**. Grant your registered MCP client **User-Delegated Access** in the API’s **Application Access** tab. [Auth0 access policies](https://auth0.com/docs/get-started/apis/api-access-policies-for-applications)
+
+### Set the production variables and deploy
+
+Replace the example URLs with your issuer and production `/mcp` URL. Add the three OAuth settings to Production. Keep `BRAVE_API_KEY` and `ENABLE_EXPERIMENTAL_COREPACK=1` in Production for the search API and workspace build. [Vercel environment variables](https://vercel.com/docs/cli/env#extended-usage)
+
+```sh
+oauth_issuer='https://your-tenant.us.auth0.com/'
+mcp_url='https://your-project.vercel.app/mcp'
+
+vercel env add BRAVE_MCP_OAUTH_ISSUER --environment production \
+  --value "$oauth_issuer" --type config --yes
+vercel env add BRAVE_MCP_OAUTH_RESOURCE_URL --environment production \
+  --value "$mcp_url" --type config --yes
+vercel env add BRAVE_MCP_REQUIRE_AUTH --environment production \
+  --value true --type config --yes
+```
+
+If a variable already exists with the expected value, skip that command. To change a variable, use `vercel env update`. Vercel applies the new value to every environment the variable covers. [Update Vercel environment variables](https://vercel.com/docs/cli/env#updating-environment-variables)
+
+After all three variables are set, run `vercel deploy --prod` to apply them. Once the deployment is ready, existing bearer-key clients must sign in through OAuth. [Production deployments](https://vercel.com/docs/cli/deploy#prod) · [Authentication behavior](../README.md#http-authentication-responses)
+
+### Verify OAuth in production
+
+Check the endpoint without credentials. Expect HTTP `401` and a `WWW-Authenticate` header that includes `resource_metadata`. [Vercel curl](https://vercel.com/docs/cli/curl)
+
+```sh
+vercel curl "$mcp_url" -- --include
+mcp_origin="${mcp_url%/mcp}"
+vercel curl "$mcp_origin/.well-known/oauth-protected-resource/mcp" -- --include
+vercel curl "$mcp_origin/.well-known/oauth-protected-resource" -- --include
+```
+
+Both metadata URLs should return HTTP `200` and list your production `/mcp` URL as `resource` and your issuer in `authorization_servers`. To verify sign-in, connect to that same URL with an MCP client that supports revision `2026-07-28`. Sign in and run `brave_web_search`.
 
 ## Verify a preview
 
