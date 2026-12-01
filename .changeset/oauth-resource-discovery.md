@@ -2,4 +2,6 @@
 "brave-search-mcp": minor
 ---
 
-Add canonical OAuth protected-resource discovery and optional required scopes for the HTTP MCP endpoint. Configure the public HTTPS `/mcp` URL to publish path-aware and root metadata and to validate the token's audience. Deployments that issue opaque audiences can configure a dedicated audience alongside the resource URL.
+Add static bearer and OAuth authentication for standalone HTTP and Vercel. Set `BRAVE_MCP_REQUIRE_AUTH=true` to require a configured authentication mode. When both modes are configured, OAuth handles every request.
+
+OAuth supports JWKS and token introspection, with optional required scopes. Configure the public HTTPS `/mcp` URL to publish path-aware and root protected-resource metadata and to validate the token audience. Deployments that issue opaque audiences can configure a dedicated audience alongside the resource URL.
