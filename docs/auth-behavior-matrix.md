@@ -44,6 +44,8 @@ OAuth discovery and provider endpoints require direct HTTPS and reject redirects
 
 Allowed browser origins can read `WWW-Authenticate`. OAuth uses the canonical resource URL in discovery regardless of whether the verifier compares URL or opaque audiences. When the configured URL audience and its canonical spelling differ only in URL normalization, either spelling can match the token claim.
 
+Standalone HTTP and Vercel emit an `mcp_auth_failure` runtime log with the auth source, HTTP status, and a fixed reason code. The initial challenge for a missing `Authorization` header is logged at info level. Rejected credentials, insufficient scopes, and verification errors are logged at warning level. These events contain only the fixed fields and are available independently of tool audit logging.
+
 ## Verify OAuth access tokens with JWKS
 
 At initialization, discover and load the provider’s `jwks_uri`. Apply the same validation to the initial key set and every refresh. Cache only public signing keys that pass validation and that the runtime can import. The server supplies the permitted signing algorithms, and `jose` matches keys, imports public keys, and verifies the signature and JWT claims.

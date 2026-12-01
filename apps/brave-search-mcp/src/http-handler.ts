@@ -1,8 +1,8 @@
 import type { AuthInfo, AuthMetadataOptions, McpServer, OAuthTokenVerifier } from '@modelcontextprotocol/server';
 import type { CallerIdentity } from './auth/identity-context.js';
 import type { AuthConfig, ServerFeatureConfig } from './config-loader.js';
-import { bearerAuthChallengeResponse, createMcpHandler, getOAuthProtectedResourceMetadataUrl, localhostAllowedOrigins, oauthMetadataResponse, originValidationResponse, requireBearerAuth } from '@modelcontextprotocol/server';
-import { invalidBearerToken } from './auth/bearer-token.js';
+import { bearerAuthChallengeResponse, createMcpHandler, getOAuthProtectedResourceMetadataUrl, localhostAllowedOrigins, oauthMetadataResponse, originValidationResponse, verifyBearerToken } from '@modelcontextprotocol/server';
+import { InvalidBearerTokenError } from './auth/bearer-token.js';
 import { createHttpApiKeyVerifier } from './auth/http-api-key.js';
 import { createRequestContext, runWithRequestContext } from './auth/identity-context.js';
 import { createOAuthAuthentication, OAUTH_PROTECTED_RESOURCE_METADATA_PATH } from './auth/oauth-resource-server.js';
@@ -31,6 +31,25 @@ async function createHttpAuthentication(auth: AuthConfig | undefined): Promise<H
   if (auth?.httpApiKey !== undefined)
     return { authSource: 'http-api-key', verifier: createHttpApiKeyVerifier(auth.httpApiKey) };
   return undefined;
+}
+
+function logAuthFailure(authSource: HttpAuthentication['authSource'], hasAuthorization: boolean, error: unknown, status: number): void {
+  let reason = 'verification_error';
+  if (!hasAuthorization)
+    reason = 'missing_authorization';
+  else if (error instanceof InvalidBearerTokenError)
+    reason = error.reason;
+  else if (status === 403)
+    reason = 'insufficient_scope';
+  else if (status === 401)
+    reason = 'token_rejected';
+
+  // Only emit fixed categories. Error objects may contain credentials or provider responses.
+  const event = JSON.stringify({ event: 'mcp_auth_failure', authSource, status, reason });
+  if (hasAuthorization)
+    console.warn(event);
+  else
+    console.info(event);
 }
 
 function preflightResponse(request: Request): Response {
@@ -128,25 +147,29 @@ export async function createHttpMcpApplication(createServer: () => McpServer, au
         resourceMetadataUrl: canonicalMetadataUrl,
       };
 
-      // Normalize RFC 6750's space separator before the SDK splits the header on a single space.
       const authorization = request.headers.get('authorization');
-      if (authorization !== null) {
-        const bearer = /^(Bearer) +([^\s,]+)$/i.exec(authorization);
-        if (!bearer || (httpAuth.authSource === 'oauth' && !/^[\w.~+/-]+=*$/.test(bearer[2])))
-          return bearerAuthChallengeResponse(invalidBearerToken(), authOptions);
-        const normalized = `${bearer[1]} ${bearer[2]}`;
-        if (normalized !== authorization) {
-          const headers = new Headers(request.headers);
-          headers.set('authorization', normalized);
-          request = new Request(request, { headers });
+      try {
+        // Normalize RFC 6750's space separator before the SDK splits the header on a single space.
+        let normalized = authorization;
+        if (authorization !== null) {
+          const bearer = /^(Bearer) +([^\s,]+)$/i.exec(authorization);
+          if (!bearer || (httpAuth.authSource === 'oauth' && !/^[\w.~+/-]+=*$/.test(bearer[2])))
+            throw new InvalidBearerTokenError('malformed_authorization');
+          normalized = `${bearer[1]} ${bearer[2]}`;
+          if (normalized !== authorization) {
+            const headers = new Headers(request.headers);
+            headers.set('authorization', normalized);
+            request = new Request(request, { headers });
+          }
         }
+        authInfo = await verifyBearerToken(normalized, authOptions);
+      }
+      catch (error) {
+        const response = bearerAuthChallengeResponse(error, authOptions);
+        logAuthFailure(httpAuth.authSource, authorization !== null, error, response.status);
+        return response;
       }
 
-      const result = await requireBearerAuth(authOptions)(request);
-      if (result instanceof Response)
-        return result;
-
-      authInfo = result;
       identity = {
         transport: 'http',
         authSource: httpAuth.authSource,

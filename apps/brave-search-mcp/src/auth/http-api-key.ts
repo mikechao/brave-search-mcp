@@ -1,7 +1,7 @@
 import type { OAuthTokenVerifier } from '@modelcontextprotocol/server';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { validateHeaderValue } from 'node:http';
-import { invalidBearerToken, NON_EXPIRING_AUTH_DEADLINE } from './bearer-token.js';
+import { InvalidBearerTokenError, NON_EXPIRING_AUTH_DEADLINE } from './bearer-token.js';
 
 export function validateHttpApiKey(apiKey: string): void {
   if (!apiKey || /[\s,]/.test(apiKey))
@@ -23,7 +23,7 @@ export function createHttpApiKeyVerifier(configuredApiKey: string): OAuthTokenVe
     async verifyAccessToken(token) {
       const presentedDigest = createHash('sha256').update(token).digest();
       if (!timingSafeEqual(presentedDigest, configuredDigest))
-        throw invalidBearerToken();
+        throw new InvalidBearerTokenError('static_key_mismatch');
 
       return { token, clientId: 'http-api-key', scopes: [], expiresAt: NON_EXPIRING_AUTH_DEADLINE };
     },

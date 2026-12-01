@@ -50,6 +50,8 @@ describe('authentication on /mcp', () => {
     jwks.mockReset().mockImplementation(async () => Response.json(jwtFixtureJwks));
     introspect.mockReset().mockImplementation(async () => Response.json(buildOAuthIntrospectionResponse()));
     vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'info').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : input.toString();
       if (url === `${OAUTH_FIXTURE_ISSUER}${OAUTH_FIXTURE_DISCOVERY_PATH}`)
@@ -165,6 +167,72 @@ describe('authentication on /mcp', () => {
 
     await expect(callSearch(fetchRequest, `Bearer ${oauthToken}`)).resolves.not.toMatchObject({ isError: true });
     expect(braveSearch.webSearch).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs fixed reasons for missing and rejected static credentials', async () => {
+    const fetchRequest = await startHttp({ httpApiKey });
+    const send = (authorization?: string) => fetchRequest(new Request(mcpUrl, {
+      method: 'POST',
+      headers: requestHeaders(authorization),
+    }));
+
+    expect((await send()).status).toBe(401);
+    expect((await send('Basic fixture-malformed-credential')).status).toBe(401);
+    expect((await send('Bearer fixture-incorrect-key')).status).toBe(401);
+
+    const event = { event: 'mcp_auth_failure', authSource: 'http-api-key', status: 401 };
+    expect(vi.mocked(console.info).mock.calls).toEqual([
+      [JSON.stringify({ ...event, reason: 'missing_authorization' })],
+    ]);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([
+      [JSON.stringify({ ...event, reason: 'malformed_authorization' })],
+      [JSON.stringify({ ...event, reason: 'static_key_mismatch' })],
+    ]);
+  });
+
+  it('logs which OAuth verification step failed without logging credentials or provider errors', async () => {
+    const fetchRequest = await startHttp({
+      oauth: { ...oauthIntrospection, verifyStrategy: 'jwt-introspect', requiredScopes: ['search:read'] },
+    });
+    const send = (token: string) => fetchRequest(new Request(mcpUrl, {
+      method: 'POST',
+      headers: requestHeaders(`Bearer ${token}`),
+    }));
+    const validToken = await createOAuthAccessToken();
+
+    expect((await send('fixture-invalid-jwt')).status).toBe(401);
+    const wrongIssuer = await createOAuthAccessToken({ issuer: 'https://other-issuer.example.test' });
+    expect((await send(wrongIssuer)).status).toBe(401);
+    const wrongAudience = await createOAuthAccessToken({ audience: 'https://other-resource.example.test/mcp' });
+    expect((await send(wrongAudience)).status).toBe(401);
+    expect(introspect).not.toHaveBeenCalled();
+
+    introspect.mockResolvedValueOnce(Response.json({ active: false }));
+    const inactive = await send(validToken);
+    expect(inactive.status).toBe(401);
+    await expect(inactive.json()).resolves.toEqual({ error: 'invalid_token', error_description: 'Invalid bearer token' });
+
+    introspect.mockResolvedValueOnce(Response.json(buildOAuthIntrospectionResponse({ scope: 'tools:list' })));
+    expect((await send(validToken)).status).toBe(403);
+
+    introspect.mockRejectedValueOnce(new Error(`Provider error for ${validToken} using ${oauthIntrospection.clientSecret}`));
+    const failure = await send(validToken);
+    expect(failure.status).toBe(500);
+    await expect(failure.json()).resolves.toEqual({ error: 'server_error', error_description: 'Internal Server Error' });
+
+    vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    await expect(callSearch(fetchRequest, `Bearer ${validToken}`)).resolves.not.toMatchObject({ isError: true });
+
+    const event = { event: 'mcp_auth_failure', authSource: 'oauth' };
+    expect(vi.mocked(console.warn).mock.calls).toEqual([
+      [JSON.stringify({ ...event, status: 401, reason: 'jwt_rejected' })],
+      [JSON.stringify({ ...event, status: 401, reason: 'jwt_issuer_mismatch' })],
+      [JSON.stringify({ ...event, status: 401, reason: 'jwt_audience_mismatch' })],
+      [JSON.stringify({ ...event, status: 401, reason: 'introspection_inactive' })],
+      [JSON.stringify({ ...event, status: 403, reason: 'insufficient_scope' })],
+      [JSON.stringify({ ...event, status: 500, reason: 'verification_error' })],
+    ]);
+    expect(console.info).not.toHaveBeenCalled();
   });
 
   it('rejects sender-constrained OAuth JWTs', async () => {

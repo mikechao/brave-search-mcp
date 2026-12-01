@@ -3,8 +3,21 @@ import { OAuthError, OAuthErrorCode } from '@modelcontextprotocol/server';
 // The SDK requires an expiry even for credentials checked afresh on every request.
 export const NON_EXPIRING_AUTH_DEADLINE = Number.MAX_SAFE_INTEGER;
 
-export function invalidBearerToken(): OAuthError {
-  return new OAuthError(OAuthErrorCode.InvalidToken, 'Invalid bearer token');
+type BearerRejectionReason
+  = 'malformed_authorization'
+    | 'static_key_mismatch'
+    | 'jwt_rejected'
+    | 'jwt_issuer_mismatch'
+    | 'jwt_audience_mismatch'
+    | 'introspection_inactive'
+    | 'introspection_rejected'
+    | 'introspection_issuer_mismatch'
+    | 'introspection_audience_mismatch';
+
+export class InvalidBearerTokenError extends OAuthError {
+  constructor(readonly reason: BearerRejectionReason) {
+    super(OAuthErrorCode.InvalidToken, 'Invalid bearer token');
+  }
 }
 
 export function findAudience(claim: unknown, expected: string | string[]): string | undefined {

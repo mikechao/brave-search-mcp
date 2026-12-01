@@ -2,7 +2,7 @@ import type { OAuthTokenVerifier } from '@modelcontextprotocol/server';
 import type { JSONWebKeySet, JWK, JWTVerifyOptions } from 'jose';
 import { Buffer } from 'node:buffer';
 import { createLocalJWKSet, createRemoteJWKSet, customFetch, errors, jwksCache, jwtVerify } from 'jose';
-import { findAudience, invalidBearerToken, normalizeScopes } from './bearer-token.js';
+import { findAudience, InvalidBearerTokenError, normalizeScopes } from './bearer-token.js';
 import { withAuthProviderDeadline } from './provider-deadline.js';
 
 export const DEFAULT_CLOCK_SKEW_SECONDS = 30;
@@ -63,9 +63,15 @@ export function createJwksTokenVerifier(
     async verifyAccessToken(token) {
       const segments = token.split('.');
       if (segments.length !== 3 || segments.some(segment => !segment || segment.length % 4 === 1 || /[^\w-]/.test(segment)))
-        throw invalidBearerToken();
+        throw new InvalidBearerTokenError('jwt_rejected');
 
       const { payload, protectedHeader } = await jwtVerify(token, remoteJwkSet, verifyOptions).catch((error: unknown) => {
+        if (error instanceof errors.JWTClaimValidationFailed) {
+          if (error.claim === 'iss')
+            throw new InvalidBearerTokenError('jwt_issuer_mismatch');
+          if (error.claim === 'aud')
+            throw new InvalidBearerTokenError('jwt_audience_mismatch');
+        }
         if (
           error instanceof errors.JWTExpired
           || error instanceof errors.JWTClaimValidationFailed
@@ -77,19 +83,19 @@ export function createJwksTokenVerifier(
           || error instanceof errors.JWKSNoMatchingKey
           || error instanceof errors.JWKSMultipleMatchingKeys
         ) {
-          throw invalidBearerToken();
+          throw new InvalidBearerTokenError('jwt_rejected');
         }
         throw error;
       });
       if ('typ' in protectedHeader && typeof protectedHeader.typ !== 'string')
-        throw invalidBearerToken();
+        throw new InvalidBearerTokenError('jwt_rejected');
       if ('cnf' in payload || typeof payload.sub !== 'string' || !payload.sub || typeof payload.exp !== 'number' || !Number.isFinite(payload.exp))
-        throw invalidBearerToken();
+        throw new InvalidBearerTokenError('jwt_rejected');
 
       // jose checks expiry against a whole epoch second.
       const expiresAt = Math.ceil(payload.exp + DEFAULT_CLOCK_SKEW_SECONDS);
       if (expiresAt <= Date.now() / 1000)
-        throw invalidBearerToken();
+        throw new InvalidBearerTokenError('jwt_rejected');
       const resourceAudience = expectedResource && findAudience(payload.aud, audience);
 
       return {

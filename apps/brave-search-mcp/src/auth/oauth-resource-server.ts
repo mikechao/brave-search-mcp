@@ -1,7 +1,7 @@
 import type { OAuthTokenVerifier } from '@modelcontextprotocol/server';
 import type { OAuthAuthConfig, OAuthResourceSettings } from './oauth-settings.js';
 import { Buffer } from 'node:buffer';
-import { findAudience, invalidBearerToken, NON_EXPIRING_AUTH_DEADLINE, normalizeScopes } from './bearer-token.js';
+import { findAudience, InvalidBearerTokenError, NON_EXPIRING_AUTH_DEADLINE, normalizeScopes } from './bearer-token.js';
 import { createJwksTokenVerifier, DEFAULT_CLOCK_SKEW_SECONDS, loadJsonWebKeySet } from './jwt-bearer.js';
 import { resolveOAuthResourceSettings } from './oauth-settings.js';
 import { withAuthProviderDeadline } from './provider-deadline.js';
@@ -135,18 +135,20 @@ function createIntrospectionTokenVerifier(
       });
       if (!isIntrospectionResponse(parsed) || typeof parsed.active !== 'boolean')
         throw new TypeError('Invalid introspection response');
-      if (!parsed.active || 'cnf' in parsed)
-        throw invalidBearerToken();
+      if (!parsed.active)
+        throw new InvalidBearerTokenError('introspection_inactive');
+      if ('cnf' in parsed)
+        throw new InvalidBearerTokenError('introspection_rejected');
       if (('exp' in parsed && !Number.isFinite(parsed.exp)) || ('nbf' in parsed && !Number.isFinite(parsed.nbf)))
         throw new TypeError('Invalid introspection time claim');
       if (parsed.token_type !== undefined) {
         if (!isTokenType(parsed.token_type))
           throw new TypeError('Invalid introspection token type');
         if (parsed.token_type.toLowerCase() !== 'bearer')
-          throw invalidBearerToken();
+          throw new InvalidBearerTokenError('introspection_rejected');
       }
       if (parsed.iss !== undefined && parsed.iss !== oauthConfig.issuer)
-        throw invalidBearerToken();
+        throw new InvalidBearerTokenError('introspection_issuer_mismatch');
       // Introspection accepts equality at the last whole second within tolerance.
       const introspectionExpiresAt = parsed.exp === undefined
         ? NON_EXPIRING_AUTH_DEADLINE
@@ -154,7 +156,7 @@ function createIntrospectionTokenVerifier(
       const expiresAt = jwtInfo ? Math.min(jwtInfo.expiresAt, introspectionExpiresAt) : introspectionExpiresAt;
       const now = Math.floor(Date.now() / 1000);
       if (now >= expiresAt || (parsed.nbf !== undefined && parsed.nbf > now + DEFAULT_CLOCK_SKEW_SECONDS))
-        throw invalidBearerToken();
+        throw new InvalidBearerTokenError('introspection_rejected');
 
       const scopes = normalizeScopes(parsed.scope);
       if (jwtInfo) {
@@ -167,8 +169,10 @@ function createIntrospectionTokenVerifier(
       }
 
       const audience = findAudience(parsed.aud, settings.audience);
-      if (!audience || (parsed.sub !== undefined && (typeof parsed.sub !== 'string' || !parsed.sub)))
-        throw invalidBearerToken();
+      if (!audience)
+        throw new InvalidBearerTokenError('introspection_audience_mismatch');
+      if (parsed.sub !== undefined && (typeof parsed.sub !== 'string' || !parsed.sub))
+        throw new InvalidBearerTokenError('introspection_rejected');
       const tokenClientId = typeof parsed.client_id === 'string' && parsed.client_id ? parsed.client_id : 'oauth-introspection';
       return {
         token,
