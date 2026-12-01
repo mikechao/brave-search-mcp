@@ -17,6 +17,7 @@ beforeEach(() => {
   vi.stubEnv('BRAVE_API_KEY', 'fixture-brave-key');
   vi.stubEnv('BRAVE_MCP_REQUEST_LIMIT', undefined);
   vi.stubEnv('BRAVE_MCP_REQUIRE_AUTH', undefined);
+  vi.stubEnv('BRAVE_MCP_AUTH_MODE', undefined);
   vi.stubEnv('BRAVE_MCP_HTTP_API_KEY', undefined);
   vi.stubEnv('BRAVE_MCP_JWKS_URI', undefined);
   vi.stubEnv('BRAVE_MCP_AUTH_AUDIENCE', undefined);
@@ -53,6 +54,52 @@ it.each([undefined, '[]'])('blocks browser origins when ALLOWED_ORIGINS is %s', 
 
   const direct = await handler.fetch(new Request(url, { headers }));
   expect(direct.status).toBe(401);
+});
+
+it('requires the static bearer key and disables OAuth discovery in static mode', async () => {
+  const url = new URL('https://mcp.example.com/mcp');
+  const headers = { Host: url.host };
+  vi.stubEnv('BRAVE_MCP_AUTH_MODE', 'static');
+  vi.stubEnv('BRAVE_MCP_HTTP_API_KEY', 'fixture-http-key');
+  vi.stubEnv('BRAVE_MCP_OAUTH_ISSUER', OAUTH_FIXTURE_ISSUER);
+  vi.stubEnv('BRAVE_MCP_OAUTH_RESOURCE_URL', url.href);
+  const upstream = vi.fn();
+  vi.stubGlobal('fetch', upstream);
+  const { default: handler } = await import('../../src/vercel.js');
+
+  const rejectedCredentials: Record<string, string>[] = [
+    {},
+    { Authorization: 'Basic Zml4dHVyZS1odHRwLWtleQ==' },
+    { Authorization: 'Bearer fixture-wrong-key' },
+    { 'x-api-key': 'fixture-http-key' },
+  ];
+  for (const credentials of rejectedCredentials) {
+    const response = await handler.fetch(new Request(url, { headers: { ...headers, ...credentials } }));
+    expect(response.status).toBe(401);
+    const challenge = response.headers.get('www-authenticate');
+    expect(challenge).toMatch(/^Bearer error="invalid_token"/);
+    expect(challenge).not.toContain('resource_metadata');
+  }
+
+  const metadataUrl = new URL('/.well-known/oauth-protected-resource/mcp', url);
+  expect((await handler.fetch(new Request(metadataUrl, { headers }))).status).toBe(404);
+
+  const client = new Client(
+    { name: 'vercel-test', version: '1.0.0' },
+    { versionNegotiation: { mode: { pin: '2026-07-28' } } },
+  );
+  try {
+    await client.connect(new StreamableHTTPClientTransport(url, {
+      requestInit: { headers: { ...headers, Authorization: 'Bearer fixture-http-key' } },
+      fetch: (input, init) => handler.fetch(new Request(input, init)),
+    }));
+    const { tools } = await client.listTools();
+    expect(tools.map(tool => tool.name)).toContain(TOOL_NAMES.web);
+    expect(upstream).not.toHaveBeenCalled();
+  }
+  finally {
+    await client.close();
+  }
 });
 
 it('rejects a configured request cap on Vercel', async () => {

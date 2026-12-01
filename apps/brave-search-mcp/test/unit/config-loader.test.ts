@@ -25,6 +25,18 @@ describe('config-loader', () => {
     expect(() => resolveRuntimeConfig({ BRAVE_MCP_REQUIRE_AUTH: value })).toThrow('BRAVE_MCP_REQUIRE_AUTH must be true or false');
   });
 
+  it('rejects an unrecognized HTTP auth mode', () => {
+    expect(() => resolveRuntimeConfig({ BRAVE_MCP_AUTH_MODE: 'statc' })).toThrow('BRAVE_MCP_AUTH_MODE must be auto or static');
+  });
+
+  it('requires a configured key in static mode even when authentication was optional', () => {
+    expect(() => resolveRuntimeConfig({
+      BRAVE_MCP_AUTH_MODE: 'static',
+      BRAVE_MCP_REQUIRE_AUTH: 'false',
+      BRAVE_MCP_OAUTH_ISSUER: OAUTH_FIXTURE_ISSUER,
+    })).toThrow('BRAVE_MCP_AUTH_MODE=static requires BRAVE_MCP_HTTP_API_KEY');
+  });
+
   it.each(['BRAVE_MCP_OAUTH_ISSUER', 'BRAVE_MCP_OAUTH_RESOURCE_URL', 'BRAVE_MCP_OAUTH_REQUIRED_SCOPES'])('rejects an explicitly blank %s before falling back', (name) => {
     for (const value of ['', ' \t ']) {
       expect(() => resolveRuntimeConfig({ [name]: value })).toThrow(`${name} must not be empty`);

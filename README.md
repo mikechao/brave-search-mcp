@@ -185,6 +185,7 @@ Set `BRAVE_MCP_REQUIRE_AUTH` to `true` or `false`, or leave it unset. Unset unus
 
 | Variable                          | Required when                                  | Default if unset     | Purpose                                                                                |
 | --------------------------------- | ---------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------- |
+| `BRAVE_MCP_AUTH_MODE`             | Optional                                       | `auto`               | Set to `static` to require a static bearer key and disable OAuth.                      |
 | `BRAVE_MCP_REQUIRE_AUTH`          | Optional                                       | `false`              | Set to `true` to require an authentication mechanism at startup.                       |
 | `BRAVE_MCP_HTTP_API_KEY`          | Using static bearer authentication             | None                 | Sets the bearer key for incoming MCP requests. Use a key without whitespace or commas. |
 | `BRAVE_MCP_OAUTH_ISSUER`          | Configuring OAuth authentication               | None                 | Sets the OAuth issuer URL.                                                             |
@@ -225,7 +226,7 @@ For audit event examples and coverage, see the [audit logging and justification 
 
 ### HTTP authentication responses
 
-When you configure OAuth and a static key together, OAuth handles every `/mcp` request. Send a single `Authorization: Bearer <token>` header on `/mcp` requests.
+In `auto` mode, OAuth takes precedence when you configure both OAuth and a static key. Send a single `Authorization: Bearer <token>` header on `/mcp` requests.
 
 When static-key auth is selected, startup now fails for an explicitly empty key or a key containing whitespace, commas, or characters that HTTP headers cannot carry. Earlier versions ignored an empty `BRAVE_MCP_HTTP_API_KEY` and trimmed surrounding whitespace from configured keys. For anonymous HTTP, unset the variable, leave other auth mechanisms unset, and leave the auth startup requirement off.
 

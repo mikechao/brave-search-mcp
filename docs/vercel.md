@@ -42,6 +42,7 @@ Import the repository from the dashboard to configure OAuth or other settings be
 Set these environment variables when you import the project or under **Project Settings → Environment Variables**. If you change them after setup, redeploy to apply the changes.
 
 - To require authentication, configure OAuth or `BRAVE_MCP_HTTP_API_KEY` and set `BRAVE_MCP_REQUIRE_AUTH=true`. The server allows anonymous access when you leave authentication unconfigured and the flag unset or `false`. [HTTP authentication settings](../README.md#http-authentication)
+- To accept only the static bearer key, set `BRAVE_MCP_AUTH_MODE=static` and configure `BRAVE_MCP_HTTP_API_KEY`. Use `BRAVE_MCP_AUTH_MODE=auto` to restore OAuth when its settings are present.
 - For OAuth, set `BRAVE_MCP_OAUTH_RESOURCE_URL` to the public HTTPS `/mcp` URL or use that URL as `BRAVE_MCP_OAUTH_AUDIENCE`. If you use an opaque audience, also set the resource URL.
 - To restrict the hostnames clients can use to reach the server, list them in `ALLOWED_HOSTS`.
 - If browser clients connect directly to `/mcp`, list their hostnames in `ALLOWED_ORIGINS`. By default, `/mcp` rejects requests with browser origins.

@@ -13,9 +13,10 @@ Standalone HTTP initializes authentication before opening the listener. Vercel i
 | No mode configured and `BRAVE_MCP_REQUIRE_AUTH` unset or `false` | Starts. `/mcp` runs anonymously. | Initializes. `/mcp` runs anonymously. |
 | No mode configured and `BRAVE_MCP_REQUIRE_AUTH=true` | Startup fails. | Initialization fails with a sanitized `500`. |
 | `BRAVE_MCP_REQUIRE_AUTH` has a value other than `true` or `false` after trimming and case-insensitive comparison | Startup fails. | Initialization fails with a sanitized `500`. |
+| `BRAVE_MCP_AUTH_MODE=static` | Requires a valid `BRAVE_MCP_HTTP_API_KEY`. OAuth settings are inactive. | Same selection and validation at initialization. |
 | Static key only, via `BRAVE_MCP_HTTP_API_KEY` | Starts with a valid key. An empty key, whitespace, commas, or characters invalid in HTTP headers cause startup to fail. | Same checks at initialization. Invalid configuration yields a sanitized `500`. |
-| OAuth configured | Selects OAuth. An unset or blank `BRAVE_MCP_OAUTH_VERIFY_STRATEGY` defaults to `jwks`. Supported alternatives are `introspect` and `jwt-introspect`. Invalid configuration or provider discovery failure stops startup. | Same selection and validation at initialization. Failure yields a sanitized `500`. |
-| OAuth and a static key configured | Selects OAuth and warns that it ignores the static key. An OAuth startup or request failure uses the OAuth outcome, with no fallback. | Same precedence and request behavior. |
+| OAuth configured in `auto` mode, the default | Selects OAuth. An unset or blank `BRAVE_MCP_OAUTH_VERIFY_STRATEGY` defaults to `jwks`. Supported alternatives are `introspect` and `jwt-introspect`. Invalid configuration or provider discovery failure stops startup. | Same selection and validation at initialization. Failure yields a sanitized `500`. |
+| OAuth and a static key configured in `auto` mode | Selects OAuth and warns that it ignores the static key. An OAuth startup or request failure uses the OAuth outcome, with no fallback. | Same precedence and request behavior. |
 | Any removed standalone JWT setting is present | Startup fails and names the obsolete setting. | Initialization fails with a sanitized `500`. Server diagnostics name the obsolete setting. |
 
 The removed settings are `BRAVE_MCP_JWKS_URI`, `BRAVE_MCP_AUTH_AUDIENCE`, and `BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS`. Reject them on HTTP even when blank or when OAuth or a static key is configured. On stdio, ignore HTTP-only authentication settings and warn when present.

@@ -109,6 +109,15 @@ function buildHttpAuthConfigFromEnv(env: NodeJS.ProcessEnv): AuthConfig {
   const auth: AuthConfig = {};
   const httpApiKey = env.BRAVE_MCP_HTTP_API_KEY;
   const requireAuth = parseRequireAuth(env.BRAVE_MCP_REQUIRE_AUTH);
+  const mode = env.BRAVE_MCP_AUTH_MODE?.trim().toLowerCase();
+  if (mode !== undefined && mode !== 'auto' && mode !== 'static')
+    throw new Error('Config error: BRAVE_MCP_AUTH_MODE must be auto or static');
+  if (mode === 'static') {
+    if (httpApiKey === undefined)
+      throw new Error('Config error: BRAVE_MCP_AUTH_MODE=static requires BRAVE_MCP_HTTP_API_KEY');
+    return { httpApiKey, requireAuth: true };
+  }
+
   const oauthIssuer = validateOptionalString(env.BRAVE_MCP_OAUTH_ISSUER, 'BRAVE_MCP_OAUTH_ISSUER');
   const oauthAudience = normalizeOptionalString(env.BRAVE_MCP_OAUTH_AUDIENCE);
   const oauthClientId = env.BRAVE_MCP_OAUTH_CLIENT_ID || undefined;
