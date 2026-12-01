@@ -144,11 +144,11 @@ Set `BRAVE_API_KEY` for every deployment. The other requirements depend on your 
 
 #### General and stdio settings
 
-| Variable              | Required when | Default if unset | Purpose                                                                        |
-| --------------------- | ------------- | ---------------- | ------------------------------------------------------------------------------ |
-| `BRAVE_API_KEY`       | Always        | None             | Authenticates the server to Brave Search.                                      |
-| `BRAVE_MCP_CALLER_ID` | Optional      | None             | Sets a caller identifier for local stdio connections.                          |
-| `BRAVE_MCP_UI`        | Optional      | `false`          | Vercel only. Set to `true` to serve widget resources. For the CLI, use `--ui`. |
+| Variable              | Required when | Default if unset | Purpose                                                                      |
+| --------------------- | ------------- | ---------------- | ---------------------------------------------------------------------------- |
+| `BRAVE_API_KEY`       | Always        | None             | Authenticates the server to Brave Search.                                    |
+| `BRAVE_MCP_CALLER_ID` | Optional      | None             | Sets a caller identifier for local stdio connections.                        |
+| `BRAVE_MCP_UI`        | Optional      | `false`          | Set to `true` to enable search widgets. You can also pass `--ui` to the CLI. |
 
 #### HTTP networking
 
@@ -274,10 +274,10 @@ Replace `YOUR_API_KEY_HERE` with your actual Brave Search API key.
 
 #### MCP Bundle (MCPB)
 
-1. Download the `mcpb` file from the [Releases](https://github.com/mikechao/brave-search-mcp/releases)
-2. Open it with Claude Desktop
-   or
-   Go to File -> Settings -> Extensions and drag the .mcpb file to the window to install it
+1. Download `brave-search-mcp.mcpb` from [Releases](https://github.com/mikechao/brave-search-mcp/releases).
+2. In Claude Desktop, go to **Settings → Desktop app** and click **Manage** next to **Extensions**. In the older layout, go to **Settings → Extensions**.
+3. Open **Advanced settings**, click **Install Extension…**, and select the `.mcpb` file.
+4. Enter your Brave Search API key. Turn on **Enable search widgets** if you want interactive results. The toggle is off by default.
 
 #### Docker
 

@@ -30,7 +30,7 @@ async function main(): Promise<void> {
       http: { type: 'boolean', default: false },
       // Existing launchers can explicitly request the default transport.
       stdio: { type: 'boolean' },
-      ui: { type: 'boolean', default: false },
+      ui: { type: 'boolean', default: process.env.BRAVE_MCP_UI === 'true' },
     },
   });
   const featureConfig = resolveRuntimeConfig(process.env, isHttp);

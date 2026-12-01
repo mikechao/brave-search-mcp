@@ -82,6 +82,7 @@ describe('index entrypoint', () => {
       return Promise.resolve();
     });
     process.argv = ['node', 'index.js', '--http', '--ui'];
+    vi.stubEnv('BRAVE_MCP_UI', 'false');
 
     await importIndexModule();
 
@@ -98,6 +99,21 @@ describe('index entrypoint', () => {
       isUI: true,
       featureConfig,
     });
+  });
+
+  it.each([
+    [undefined, false],
+    ['false', false],
+    ['true', true],
+  ])('configures stdio widgets when BRAVE_MCP_UI is %s', async (value, expected) => {
+    vi.stubEnv('BRAVE_MCP_UI', value);
+    mockState.startServerMock.mockImplementation(async (createServer: () => McpServer) => {
+      createServer();
+    });
+
+    await importIndexModule();
+
+    expect(mockState.braveMcpServerMock).toHaveBeenCalledWith('test-api-key', expected, undefined, createFeatureConfig());
   });
 
   it('logs and exits when BRAVE_API_KEY is missing', async () => {
