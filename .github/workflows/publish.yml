@@ -141,9 +141,20 @@ jobs:
           path: ${{ runner.temp }}/release-artifacts
       - name: Publish the tested tarball to npm
         run: |
+          set -euo pipefail
+          if [[ "$IS_PRERELEASE" == true && "$RELEASE_TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+-rc[.][0-9]+$ ]]; then
+            npm_tag=rc
+          elif [[ "$IS_PRERELEASE" == false && "$RELEASE_TAG" =~ ^v[0-9]+[.][0-9]+[.][0-9]+$ ]]; then
+            npm_tag=latest
+          else
+            echo "GitHub release type does not match tag $RELEASE_TAG" >&2
+            exit 1
+          fi
           printf '%s\n' 'registry=https://registry.npmjs.org/' > "$NPM_CONFIG_USERCONFIG"
-          npm publish "$RUNNER_TEMP/release-artifacts/"*.tgz --provenance
+          npm publish "$RUNNER_TEMP/release-artifacts/"*.tgz --provenance --tag "$npm_tag"
         env:
+          IS_PRERELEASE: ${{ github.event.release.prerelease }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
 
   upload-mcpb:
