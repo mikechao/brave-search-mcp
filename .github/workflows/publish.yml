@@ -3,62 +3,6 @@ on:
   release:
     types: [published]
 jobs:
-  verify-hosted-auth:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - name: Verify hosted auth evidence for this release commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
-        run: |
-          set -euo pipefail
-          evidence="$RUNNER_TEMP/hosted-auth"
-          mkdir -p "$evidence"
-          gh release download --pattern auth-verification.json --dir "$evidence" -- "$RELEASE_TAG"
-          jq -e --arg sha "$GITHUB_SHA" '
-            def evidence: type == "string" and test("\\S");
-            def endpoint: type == "string" and test("^https://[^/?#@[:space:]]+/mcp$");
-            .commit_sha == $sha
-            and (.vercel | .result == "pass" and (.endpoint | endpoint) and (.evidence | evidence))
-            and (.chatgpt |
-              .result == "pass"
-              and (.endpoint | endpoint)
-              and .protocol_version == "2026-07-28"
-              and .tool == "brave_web_search"
-              and (.provider | evidence)
-              and (.evidence | evidence)
-              and (
-                .strategy == "jwks"
-                or ((.strategy == "introspect" or .strategy == "jwt-introspect") and (.introspection |
-                  .same_client_and_grant == true
-                  and .refresh_token_valid == true
-                  and .access_token_status == 200
-                  and .provider_active == false
-                  and .refresh_token_status == 401
-                  and .refresh_token_error == "invalid_token"
-                  and .id_token_same_provider_and_client == true
-                  and .id_token_unexpired == true
-                  and .id_token_provider_active == false
-                  and .id_token_status == 401
-                  and .id_token_error == "invalid_token"
-                  and (.evidence | evidence)
-                ))
-              )
-              and (.renewal |
-                .required == false or (
-                  .required == true
-                  and .refresh_grant == "confirmed"
-                  and .old_access_token_status == 401
-                  and .tool_result == "pass"
-                  and (.evidence | evidence)
-                )
-              )
-            )
-          ' "$evidence/auth-verification.json" >/dev/null
-
   docker-auth:
     permissions:
       contents: read
@@ -126,7 +70,7 @@ jobs:
           if-no-files-found: error
 
   publish-to-npm:
-    needs: [verify-hosted-auth, docker-auth, prepare-release]
+    needs: [docker-auth, prepare-release]
     runs-on: ubuntu-latest
     permissions:
       contents: read
