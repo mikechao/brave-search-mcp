@@ -49,7 +49,7 @@ Set these environment variables when you import the project or under **Project S
 
 For Scalekit, use the resource-specific issuer from the MCP server's **Metadata JSON** tab and set `BRAVE_MCP_OAUTH_VERIFY_STRATEGY=jwt-introspect`. Set `BRAVE_MCP_OAUTH_CLIENT_ID` and `BRAVE_MCP_OAUTH_CLIENT_SECRET` to the credentials your server uses to call the introspection endpoint. Store the secret as a Vercel Secret. [Scalekit client setup](https://docs.scalekit.com/authenticate/mcp/managing-mcp-clients/) · [HTTP authentication settings](../README.md#http-authentication)
 
-Start with a working access token from the OAuth client that connects to `/mcp`. Using the same introspection credentials, test an unexpired ID token from the same provider and client and a refresh token from the same client and grant. Test the refresh token while it is still usable. Verify that both tokens return `active: false` from introspection and `401 invalid_token` on `/mcp`. [Release verification procedure](auth-behavior-matrix.md#verify-the-release-candidate)
+Start with a working access token from the OAuth client that connects to `/mcp`. Using the same introspection credentials, test an unexpired ID token from the same provider and client and a refresh token from the same client and grant. Test the refresh token while it is still usable. Verify that both tokens return `active: false` from introspection and `401 invalid_token` on `/mcp`. [Hosted OAuth checks](auth-behavior-matrix.md#optional-hosted-oauth-checks)
 
 ## Deploy to production with OAuth using the CLI
 
@@ -129,7 +129,7 @@ This configuration worked in production with ChatGPT and Brave News Search. Use 
 4. Select **I understand and want to continue**, then click **Create as a plugin**. Sign in through Scalekit and approve access.
 5. For a smoke test, select the plugin in a chat and ask it to search the news. Confirm that ChatGPT uses Brave News Search and returns results.
 
-For release verification, run `brave_web_search` from ChatGPT on MCP revision `2026-07-28` against the tagged candidate. Verify rejection of the paired ID and refresh tokens on that deployment. [Release verification procedure](auth-behavior-matrix.md#verify-the-release-candidate)
+For an optional hosted OAuth smoke test, run `brave_web_search` from ChatGPT on MCP revision `2026-07-28` against the tagged candidate. Verify rejection of the paired ID and refresh tokens on that deployment. [Hosted OAuth checks](auth-behavior-matrix.md#optional-hosted-oauth-checks)
 
 ## Verify a preview
 
