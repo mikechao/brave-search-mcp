@@ -389,21 +389,6 @@ Add this to your `claude_desktop_config.json`:
 }
 ```
 
-### Usage with LibreChat
-
-LibreChat's legacy MCP client uses `initialize`. Add this configuration to `librechat.yaml` to run the compatible `2.1.0` server. Use the modern server only with a LibreChat build that supports revision `2026-07-28` and enables `server/discover`. See [LibreChat's protocol support issue](https://github.com/LibreChat-AI/LibreChat/issues/17666).
-
-```yaml
-mcpServers:
-  brave-search:
-    command: npx
-    args:
-      - -y
-      - brave-search-mcp@2.1.0
-    env:
-      BRAVE_API_KEY: YOUR_API_KEY_HERE
-```
-
 ## Contributing
 
 Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, monorepo structure, and release instructions.
