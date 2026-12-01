@@ -191,10 +191,12 @@ export class BraveLocalSearchTool {
         const widgetText = webFallbackItems.length
           ? `No local results found for "${query}". Web results are displayed in the widget. Ask the user to share any result they want to discuss.`
           : `No results found for "${query}"`;
+        const localResult = buildSearchToolResult(localPayload, fallbackError ?? widgetText);
         return {
           ...webResult,
-          content: webResult.isError ? webResult.content : [{ type: 'text', text: widgetText }],
-          _meta: { ...webResult._meta, structuredContent: localPayload },
+          ...localResult,
+          content: webResult.isError ? webResult.content : localResult.content,
+          _meta: { ...webResult._meta, ...localResult._meta },
         };
       }
       return buildSearchToolResult(localPayload);

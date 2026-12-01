@@ -57,21 +57,6 @@ export function useOpenAiGlobal<K extends keyof OpenAIWidgetRuntime>(
 // Convenience Hooks - Reactive Values
 // ============================================================================
 
-/** Tool arguments passed to the current tool */
-export function useToolInput() {
-  return useOpenAiGlobal('toolInput');
-}
-
-/** Structured content returned by the tool */
-export function useToolOutput() {
-  return useOpenAiGlobal('toolOutput');
-}
-
-/** Metadata from the tool response */
-export function useToolResponseMetadata() {
-  return useOpenAiGlobal('toolResponseMetadata');
-}
-
 /** Persisted widget state */
 export function useWidgetState() {
   return useOpenAiGlobal('widgetState');

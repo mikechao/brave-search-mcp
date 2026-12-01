@@ -180,11 +180,12 @@ describe('toolHelpers', () => {
     });
   });
 
-  it('attaches structured content under _meta.structuredContent', () => {
+  it('keeps widget data in metadata and sends only the summary to the model', () => {
     const result = buildStructuredToolResult('Found it', { query: 'coffee', items: [] });
 
     expect(result).toEqual({
       content: [{ type: 'text', text: 'Found it' }],
+      structuredContent: { summary: 'Found it' },
       _meta: {
         structuredContent: {
           query: 'coffee',

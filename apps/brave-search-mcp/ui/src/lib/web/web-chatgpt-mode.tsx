@@ -7,8 +7,7 @@ import type { WebSearchAppProps } from './WebSearchApp';
 import { useCallback, useState } from 'react';
 import { TOOL_NAMES } from '#tool-catalog';
 import { useOpenAiAppTheme } from '../../hooks/useAppTheme';
-import { extractToolStructuredContent, useChatGptBridge } from '../../hooks/useChatGptBridge';
-import { useToolInput, useToolOutput, useToolResponseMetadata } from '../../hooks/useOpenAiGlobal';
+import { extractToolStructuredContent, useChatGptBridge, useChatGptSearchData } from '../../hooks/useChatGptBridge';
 import WebSearchApp from './WebSearchApp';
 
 /**
@@ -17,17 +16,10 @@ import WebSearchApp from './WebSearchApp';
 export default function WebChatGPTMode() {
   useOpenAiAppTheme();
 
-  // Access tool input (arguments) for loading state detection
-  const toolInput = useToolInput() as { query?: string; justification?: string; freshness?: string } | null;
+  const { toolInput, query, data: initialData } = useChatGptSearchData<WebSearchData>();
   const justification = toolInput?.justification;
   const freshness = toolInput?.freshness;
 
-  // Access tool output (content) and metadata (_meta) separately
-  const rawOutput = useToolOutput() as any;
-  const rawMetadata = useToolResponseMetadata() as any;
-
-  // Prefer metadata (where structuredContent lives now), fallback to output (legacy)
-  const initialData = (rawMetadata?.structuredContent ?? rawOutput?.structuredContent) as WebSearchData | null;
   const [contextResults, setContextResults] = useState<ContextResult[]>([]);
   const {
     displayMode,
@@ -44,7 +36,7 @@ export default function WebChatGPTMode() {
     setIsLoading,
     setPagedOutput,
   } = useChatGptBridge<WebSearchData>({
-    toolInputQuery: toolInput?.query ?? null,
+    toolInputQuery: query,
     initialData,
   });
 
@@ -98,7 +90,7 @@ export default function WebChatGPTMode() {
   // Derive initial loading state: tool invoked (has input) but no result yet
   const hasData = Boolean(currentData);
   const isInitialLoading = toolInput !== null && !hasData;
-  const loadingQuery = toolInput?.query;
+  const loadingQuery = query;
 
   const props: WebSearchAppProps = {
     toolInputs: null,

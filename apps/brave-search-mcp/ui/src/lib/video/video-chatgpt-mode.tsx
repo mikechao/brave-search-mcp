@@ -7,8 +7,7 @@ import type { VideoSearchAppProps } from './VideoSearchApp';
 import { useCallback, useState } from 'react';
 import { TOOL_NAMES } from '#tool-catalog';
 import { useOpenAiAppTheme } from '../../hooks/useAppTheme';
-import { extractToolStructuredContent, useChatGptBridge } from '../../hooks/useChatGptBridge';
-import { useToolInput, useToolOutput, useToolResponseMetadata } from '../../hooks/useOpenAiGlobal';
+import { extractToolStructuredContent, useChatGptBridge, useChatGptSearchData } from '../../hooks/useChatGptBridge';
 import VideoSearchApp from './VideoSearchApp';
 
 /**
@@ -17,17 +16,10 @@ import VideoSearchApp from './VideoSearchApp';
 export default function VideoChatGPTMode() {
   useOpenAiAppTheme();
 
-  // Access tool input (arguments) for loading state detection
-  const toolInput = useToolInput() as { query?: string; justification?: string; freshness?: string } | null;
+  const { toolInput, query, data: initialData } = useChatGptSearchData<VideoSearchData>();
   const justification = toolInput?.justification;
   const freshness = toolInput?.freshness;
 
-  // Access tool output (content) and metadata (_meta) separately
-  const rawOutput = useToolOutput() as any;
-  const rawMetadata = useToolResponseMetadata() as any;
-
-  // Prefer metadata (where structuredContent lives now), fallback to output (legacy)
-  const initialData = (rawMetadata?.structuredContent ?? rawOutput?.structuredContent) as VideoSearchData | null;
   const [contextVideos, setContextVideos] = useState<ContextVideo[]>([]);
   const {
     displayMode,
@@ -45,7 +37,7 @@ export default function VideoChatGPTMode() {
     setIsLoading,
     setPagedOutput,
   } = useChatGptBridge<VideoSearchData>({
-    toolInputQuery: toolInput?.query ?? null,
+    toolInputQuery: query,
     initialData,
   });
 
@@ -99,7 +91,7 @@ export default function VideoChatGPTMode() {
   // Derive initial loading state: tool invoked (has input) but no result yet
   const hasData = Boolean(currentData);
   const isInitialLoading = toolInput !== null && !hasData;
-  const loadingQuery = toolInput?.query;
+  const loadingQuery = query;
 
   const props: VideoSearchAppProps = {
     toolInputs: null,

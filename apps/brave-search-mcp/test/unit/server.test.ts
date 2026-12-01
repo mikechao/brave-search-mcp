@@ -554,6 +554,8 @@ describe('braveMcpServer', () => {
       try {
         const result = await client.callTool({ name: TOOL_NAMES.local, arguments: { query: 'coffee' } });
         expect(result.isError).toBe(true);
+        expect(getFirstTextContent(result)).toContain('Brave Search returned 503');
+        expect(result.structuredContent).toEqual({ summary: getFirstTextContent(result) });
         expect(result._meta?.structuredContent).toMatchObject({
           query: 'coffee',
           items: [],
@@ -699,7 +701,7 @@ describe('braveMcpServer', () => {
 
         const result = await client.callTool({ name: TOOL_NAMES.web, arguments: { query: 'widget search' } });
         expect(result.isError).toBeFalsy();
-        expect(result.structuredContent).toBeUndefined();
+        expect(result.structuredContent).toEqual({ summary: getFirstTextContent(result) });
         expect(result._meta?.structuredContent).toMatchObject({
           items: expect.arrayContaining([expect.objectContaining({ title: 'Test Result 1' })]),
         });

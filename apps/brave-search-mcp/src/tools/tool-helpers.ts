@@ -179,6 +179,8 @@ export function buildStructuredToolResult<TStructuredContent extends object>(
   };
 
   if (structuredContent !== undefined) {
+    // MCPJam selects the original result for its widget when structuredContent is present.
+    result.structuredContent = { summary: text };
     result._meta = {
       structuredContent,
     };

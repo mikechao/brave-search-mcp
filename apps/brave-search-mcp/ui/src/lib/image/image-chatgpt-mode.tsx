@@ -6,8 +6,7 @@ import type { ImageSearchAppProps } from './ImageSearchApp';
 import type { ContextImage, ImageSearchData } from './types';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useOpenAiAppTheme } from '../../hooks/useAppTheme';
-import { useChatGptBridge } from '../../hooks/useChatGptBridge';
-import { useToolInput, useToolOutput, useToolResponseMetadata } from '../../hooks/useOpenAiGlobal';
+import { useChatGptBridge, useChatGptSearchData } from '../../hooks/useChatGptBridge';
 import ImageSearchApp from './ImageSearchApp';
 
 const UPLOAD_MIME_BY_EXTENSION: Record<string, string> = {
@@ -50,11 +49,7 @@ function buildUploadFileName(image: ContextImage, extension: 'png' | 'jpg' | 'we
 export default function ImageChatGPTMode() {
   useOpenAiAppTheme();
 
-  // Access tool input (arguments) for loading state detection
-  const toolInput = useToolInput() as { query?: string } | null;
-  const rawOutput = useToolOutput() as any;
-  const rawMetadata = useToolResponseMetadata() as any;
-  const toolData = (rawMetadata?.structuredContent ?? rawOutput) as ImageSearchData | null;
+  const { toolInput, query, data: toolData } = useChatGptSearchData<ImageSearchData>();
   const {
     displayMode,
     hostContext,
@@ -77,7 +72,7 @@ export default function ImageChatGPTMode() {
   // Derive initial loading state: tool invoked (has input) but no result yet
   const hasData = Boolean(toolData);
   const isInitialLoading = toolInput !== null && !hasData;
-  const loadingQuery = toolInput?.query;
+  const loadingQuery = query;
   const hasContextSupport = canSetWidgetState && canUploadFile;
 
   const syncWidgetState = useCallback((images: ContextImage[], fileIdMap: Record<string, string>) => {

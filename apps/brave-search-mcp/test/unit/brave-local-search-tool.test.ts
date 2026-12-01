@@ -134,6 +134,7 @@ describe('braveLocalSearchTool', () => {
 
     executeWebFallback.mockResolvedValue({
       content: [{ type: 'text' as const, text: 'Click the + icon to share a result.' }],
+      structuredContent: { summary: 'Click the + icon to share a result.' },
       _meta: {
         structuredContent: {
           query: 'brunch',
@@ -162,6 +163,7 @@ describe('braveLocalSearchTool', () => {
     });
 
     expect(getFirstTextContent(result)).toBe('No local results found for "brunch". Web results are displayed in the widget. Ask the user to share any result they want to discuss.');
+    expect(result.structuredContent).toEqual({ summary: getFirstTextContent(result) });
     const structured = getMetaStructuredContent<LocalStructuredContent>(result);
     expect(structured).toEqual({
       query: 'brunch',

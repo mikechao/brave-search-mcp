@@ -7,8 +7,7 @@ import type { ContextPlace, LocalSearchData } from './types';
 import { useCallback, useState } from 'react';
 import { TOOL_NAMES } from '#tool-catalog';
 import { useOpenAiAppTheme } from '../../hooks/useAppTheme';
-import { extractToolStructuredContent, useChatGptBridge } from '../../hooks/useChatGptBridge';
-import { useToolInput, useToolOutput, useToolResponseMetadata } from '../../hooks/useOpenAiGlobal';
+import { extractToolStructuredContent, useChatGptBridge, useChatGptSearchData } from '../../hooks/useChatGptBridge';
 import LocalSearchApp from './LocalSearchApp';
 
 /**
@@ -17,16 +16,9 @@ import LocalSearchApp from './LocalSearchApp';
 export default function LocalChatGPTMode() {
   useOpenAiAppTheme();
 
-  // Access tool input (arguments) for loading state detection
-  const toolInput = useToolInput() as { query?: string; justification?: string } | null;
+  const { toolInput, query, data: initialData } = useChatGptSearchData<LocalSearchData>();
   const justification = toolInput?.justification;
 
-  // Access tool output (content) and metadata (_meta) separately
-  const rawOutput = useToolOutput() as any;
-  const rawMetadata = useToolResponseMetadata() as any;
-
-  // Prefer metadata (where structuredContent lives now), fallback to output (legacy)
-  const initialData = (rawMetadata?.structuredContent ?? rawOutput?.structuredContent) as LocalSearchData | null;
   const [contextPlaces, setContextPlaces] = useState<ContextPlace[]>([]);
   const {
     displayMode,
@@ -43,7 +35,7 @@ export default function LocalChatGPTMode() {
     setIsLoading,
     setPagedOutput,
   } = useChatGptBridge<LocalSearchData>({
-    toolInputQuery: toolInput?.query ?? null,
+    toolInputQuery: query,
     initialData,
   });
 
@@ -96,7 +88,7 @@ export default function LocalChatGPTMode() {
   // Derive initial loading state: tool invoked (has input) but no result yet
   const hasData = Boolean(currentData);
   const isInitialLoading = toolInput !== null && !hasData;
-  const loadingQuery = toolInput?.query;
+  const loadingQuery = query;
 
   const props: LocalSearchAppProps = {
     toolInputs: null,
