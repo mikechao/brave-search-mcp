@@ -166,7 +166,7 @@ export async function createHttpMcpApplication(createServer: () => McpServer, au
         }
       : undefined;
 
-  const handler = createMcpHandler(createServer, { legacy: 'reject' });
+  const handler = createMcpHandler(createServer, { legacy: 'stateless' });
 
   async function handleMcpRequest(request: Request): Promise<Response> {
     let authInfo: AuthInfo | undefined;

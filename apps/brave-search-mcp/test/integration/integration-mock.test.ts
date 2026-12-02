@@ -47,72 +47,82 @@ describe('brave search mcp server integration (mocked)', () => {
     });
   });
 
-  it('denies the second stdio call and audits each call with a distinct request ID', async () => {
-    const transport = new StdioClientTransport({
-      command: 'node',
-      args: ['.test-build/test-server.js'],
-      env: {
-        BRAVE_MCP_REQUEST_LIMIT: '1',
-        BRAVE_MCP_AUDIT_LOG: 'true',
-        BRAVE_MCP_CALLER_ID: 'integration-caller',
-      },
-      stderr: 'pipe',
-    });
-    let stderr = '';
-    transport.stderr?.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString();
-    });
-    const guardedClient = await connectStdio(transport);
-    try {
-      const firstQuery = 'test';
-      const secondQuery = 'test 2';
-      const first = await guardedClient.callTool({
-        name: TOOL_NAMES.web,
-        arguments: { query: firstQuery },
+  it.each([
+    { mode: 'legacy', revision: '2025-11-25' },
+    { mode: { pin: '2026-07-28' }, revision: '2026-07-28' },
+  ] as const)(
+    'enforces stdio limits and audits each call on $revision',
+    async ({ mode, revision }) => {
+      const transport = new StdioClientTransport({
+        command: 'node',
+        args: ['.test-build/test-server.js'],
+        env: {
+          BRAVE_MCP_REQUEST_LIMIT: '1',
+          BRAVE_MCP_AUDIT_LOG: 'true',
+          BRAVE_MCP_CALLER_ID: 'integration-caller',
+        },
+        stderr: 'pipe',
       });
-      expect(first.isError).toBeFalsy();
-      const second = await guardedClient.callTool({
-        name: TOOL_NAMES.web,
-        arguments: { query: secondQuery },
+      let stderr = '';
+      transport.stderr?.on('data', (chunk: Buffer) => {
+        stderr += chunk.toString();
       });
-      expect(second.isError).toBe(true);
-      expect(second.content[0]).toMatchObject({
-        type: 'text',
-        text: expect.stringMatching(/\[POLICY:DENIED\].*Request limit of 1 exceeded/s),
-      });
-      const auditLines = () =>
-        stderr
-          .split('\n')
-          .slice(0, -1)
-          .filter(line => line.startsWith('{'));
-      await expect.poll(auditLines).toHaveLength(2);
-      const events = auditLines().map(line => JSON.parse(line));
-      for (const event of events) {
-        expect(event).toMatchObject({
-          callerId: 'integration-caller',
-          authSource: 'stdio-env',
-          transport: 'stdio',
-          requestId: expect.any(String),
+      const guardedClient = await connectStdio(transport, mode);
+      try {
+        expect(guardedClient.getNegotiatedProtocolVersion()).toBe(revision);
+        const { tools } = await guardedClient.listTools();
+        expect(tools.map(tool => tool.name)).toContain(TOOL_NAMES.web);
+        const firstQuery = 'test';
+        const secondQuery = 'test 2';
+        const first = await guardedClient.callTool({
+          name: TOOL_NAMES.web,
+          arguments: { query: firstQuery },
         });
+        expect(first.isError).toBeFalsy();
+        const second = await guardedClient.callTool({
+          name: TOOL_NAMES.web,
+          arguments: { query: secondQuery },
+        });
+        expect(second.isError).toBe(true);
+        expect(second.content[0]).toMatchObject({
+          type: 'text',
+          text: expect.stringMatching(/\[POLICY:DENIED\].*Request limit of 1 exceeded/s),
+        });
+        const auditLines = () =>
+          stderr
+            .split('\n')
+            .slice(0, -1)
+            .filter(line => line.startsWith('{'));
+        await expect.poll(auditLines).toHaveLength(2);
+        const events = auditLines().map(line => JSON.parse(line));
+        for (const event of events) {
+          expect(event).toMatchObject({
+            callerId: 'integration-caller',
+            authSource: 'stdio-env',
+            transport: 'stdio',
+            requestId: expect.any(String),
+          });
+        }
+        expect(events[0].requestId).not.toEqual(events[1].requestId);
+        expect(events).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              queryHash: createHash('sha256').update(firstQuery).digest('hex'),
+              outcome: 'success',
+            }),
+            expect.objectContaining({
+              queryHash: createHash('sha256').update(secondQuery).digest('hex'),
+              outcome: 'denied',
+              denyCode: 'RATE_LIMITED',
+            }),
+          ]),
+        );
+      } finally {
+        await guardedClient.close();
       }
-      expect(events[0].requestId).not.toEqual(events[1].requestId);
-      expect(events).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            queryHash: createHash('sha256').update(firstQuery).digest('hex'),
-            outcome: 'success',
-          }),
-          expect.objectContaining({
-            queryHash: createHash('sha256').update(secondQuery).digest('hex'),
-            outcome: 'denied',
-            denyCode: 'RATE_LIMITED',
-          }),
-        ]),
-      );
-    } finally {
-      await guardedClient.close();
-    }
-  }, 30_000);
+    },
+    30_000,
+  );
 
   it.each(['', '1oops'])(
     'allows two stdio calls with BRAVE_MCP_REQUEST_LIMIT="%s"',

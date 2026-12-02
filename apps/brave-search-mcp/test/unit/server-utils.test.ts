@@ -159,7 +159,7 @@ describe('server-utils', () => {
     vi.restoreAllMocks();
   });
 
-  it('startStdioServer starts strict stdio in the caller context', async () => {
+  it('startStdioServer enables legacy stdio in the caller context', async () => {
     let seenIdentity = getCallerIdentity();
     const server = createServerLike();
     const createServer = vi.fn(() => {
@@ -174,7 +174,7 @@ describe('server-utils', () => {
     expect(mockState.serveStdioMock).toHaveBeenCalledWith(
       createServer,
       expect.objectContaining({
-        legacy: 'reject',
+        legacy: 'serve',
         transport: expect.any(Object),
       }),
     );
@@ -275,7 +275,9 @@ describe('server-utils', () => {
       identity: { transport: 'http', authSource: 'none' },
       requestId: expect.any(String),
     });
-    expect(mockState.createMcpHandlerMock).toHaveBeenCalledWith(createServer, { legacy: 'reject' });
+    expect(mockState.createMcpHandlerMock).toHaveBeenCalledWith(createServer, {
+      legacy: 'stateless',
+    });
     expect(mockState.httpFetchMock).toHaveBeenCalledWith(request);
     expect(mockState.closeMcpHandlerMock).not.toHaveBeenCalled();
 

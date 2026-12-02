@@ -3,8 +3,7 @@
 ## Runtime and clients
 
 - Run the server on Node.js 20.19.0 or later.
-- Use a client that supports MCP revision `2026-07-28` on your chosen transport. Both HTTP and stdio reject the legacy `initialize` handshake. Use `server/discover`. With the v2 TypeScript client, pin `versionNegotiation.mode` to `{ pin: '2026-07-28' }`.
-- If the client only supports `initialize`, pin `brave-search-mcp@2.1.0`. Use Node.js 24 for legacy HTTP. The 2.1.0 HTTP server fails on Node.js 20.19.0, where legacy stdio works.
+- Use the same stdio configuration or Streamable HTTP `/mcp` URL with both `2026-07-28` and clients that open with `initialize`. If your client uses the older HTTP+SSE transport, switch it to Streamable HTTP or stdio. [MCP client compatibility](https://github.com/mikechao/brave-search-mcp#mcp-client-compatibility)
 
 ## Tool calls and results
 

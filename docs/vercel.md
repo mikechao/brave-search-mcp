@@ -118,7 +118,7 @@ vercel curl "$mcp_origin/.well-known/oauth-protected-resource/mcp" -- --include
 vercel curl "$mcp_origin/.well-known/oauth-protected-resource" -- --include
 ```
 
-Both metadata URLs should return HTTP `200` and list your production `/mcp` URL as `resource` and your issuer in `authorization_servers`. To verify sign-in, connect to that same URL with an MCP client that supports revision `2026-07-28`. Sign in and run `brave_web_search`.
+Both metadata URLs should return HTTP `200` and list your production `/mcp` URL as `resource` and your issuer in `authorization_servers`. To verify sign-in, connect an OAuth-capable Streamable HTTP client to that same URL and run `brave_web_search` after signing in.
 
 ### Connect ChatGPT with Scalekit
 
@@ -154,3 +154,4 @@ npx @modelcontextprotocol/inspector --catalog "$MCP_INSPECTOR_DIR/preview.json"
 2. If the preview uses Vercel Deployment Protection, set the `x-vercel-protection-bypass` header to the project’s automation secret. [Protection Bypass for Automation](https://vercel.com/docs/deployment-protection/methods-to-bypass-deployment-protection/protection-bypass-automation)
 3. For bearer-key authentication, set `Authorization` to `Bearer your_mcp_key_here`. For OAuth, sign in with the client you configured.
 4. Call `brave_web_search` and confirm it returns search results. If you enabled widgets, read one in **Resources** and verify that its HTML loads.
+5. Set **Protocol Era** to **legacy**, reconnect to the same URL, and repeat the tool and resource checks using the `initialize` handshake.

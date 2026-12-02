@@ -119,7 +119,7 @@ describe('braveMcpServer', () => {
       { name: 'brave-search-mcp-test-client', version: '1.0.0' },
       { versionNegotiation: { mode: { pin: '2026-07-28' } } },
     );
-    const handler = createMcpHandler(() => createServer().serverInstance, { legacy: 'reject' });
+    const handler = createMcpHandler(() => createServer().serverInstance);
     const transport = new StreamableHTTPClientTransport(new URL('http://mcp.test/mcp'), {
       fetch: (url, init) => handler.fetch(new Request(url, init)),
     });

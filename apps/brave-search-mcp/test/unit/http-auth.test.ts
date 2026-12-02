@@ -808,7 +808,10 @@ describe('authentication on /mcp', () => {
     }
   });
 
-  it('discovers the resource, completes authorization code sign-in, and calls a tool with the pinned SDK client', async () => {
+  it.each([
+    { mode: 'legacy', revision: '2025-11-25' },
+    { mode: { pin: '2026-07-28' }, revision: '2026-07-28' },
+  ] as const)('signs in with OAuth and calls a tool on $revision', async ({ mode, revision }) => {
     vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     const fetchRequest = await startHttp({
       oauth: { ...canonicalOAuth, requiredScopes: ['search:read'] },
@@ -886,7 +889,7 @@ describe('authentication on /mcp', () => {
       new StreamableHTTPClientTransport(mcpUrl, { authProvider: provider, fetch: fixtureFetch });
     const client = new Client(
       { name: 'oauth-fixture-client', version: '1.0.0' },
-      { versionNegotiation: { mode: { pin: '2026-07-28' } } },
+      { versionNegotiation: { mode } },
     );
     const transport = createTransport();
     try {
@@ -898,6 +901,7 @@ describe('authentication on /mcp', () => {
       await transport.finishAuth(callback.searchParams);
 
       await client.connect(createTransport());
+      expect(client.getNegotiatedProtocolVersion()).toBe(revision);
       const result = await client.callTool({
         name: TOOL_NAMES.web,
         arguments: { query: 'fixture oauth search' },

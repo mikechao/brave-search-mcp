@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Test server entry point with MockBraveSearch.
- * Used for integration testing with an MCP client pinned to 2026-07-28 and no live API calls.
+ * Used to exercise both protocol eras with mocked Brave Search responses.
  *
  * Usage:
  *   node .test-build/test-server.js

@@ -34,6 +34,7 @@ const introspectedTokens = new Set();
 let activeJwt;
 const keyId = 'release-fixture-key';
 const protocolVersion = '2026-07-28';
+const clientInfo = { name: 'release-smoke', version: '1.0.0' };
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const jwks = {
   keys: [{ ...publicKey.export({ format: 'jwk' }), kid: keyId, use: 'sig', alg: 'RS256' }],
@@ -113,30 +114,49 @@ function accessToken(issuer, grantedScope, typ = 'at+jwt') {
   return `${input}.${sign('RSA-SHA256', Buffer.from(input), privateKey).toString('base64url')}`;
 }
 
-function toolsList(url, token) {
+function postMcp(url, token, message, protocolHeaders = {}) {
   return fetch(`${url}/mcp`, {
     method: 'POST',
     headers: {
       Accept: 'application/json, text/event-stream',
       'Content-Type': 'application/json',
-      'MCP-Protocol-Version': protocolVersion,
-      'Mcp-Method': 'tools/list',
+      ...protocolHeaders,
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: JSON.stringify({
+    body: JSON.stringify(message),
+    signal: requestSignal(),
+  });
+}
+
+function toolsList(url, token) {
+  return postMcp(
+    url,
+    token,
+    {
       jsonrpc: '2.0',
       id: 1,
       method: 'tools/list',
       params: {
         _meta: {
           'io.modelcontextprotocol/protocolVersion': protocolVersion,
-          'io.modelcontextprotocol/clientInfo': { name: 'release-smoke', version: '1.0.0' },
+          'io.modelcontextprotocol/clientInfo': clientInfo,
           'io.modelcontextprotocol/clientCapabilities': {},
         },
       },
-    }),
-    signal: requestSignal(),
-  });
+    },
+    { 'MCP-Protocol-Version': protocolVersion, 'Mcp-Method': 'tools/list' },
+  );
+}
+
+async function readLegacyResult(response) {
+  assert.equal(response.status, 200);
+  if (!response.headers.get('content-type')?.startsWith('text/event-stream')) {
+    return (await response.json()).result;
+  }
+
+  const event = (await response.text()).split(/\r?\n/).find(line => line.startsWith('data: {'));
+  assert(event, 'Expected a JSON-RPC result in the SSE response');
+  return JSON.parse(event.slice('data: '.length)).result;
 }
 
 async function withPackagedServer(authEnv, check) {
@@ -203,11 +223,37 @@ async function expectWebTool(url, token) {
   assert(result.tools.some(tool => tool.name === 'brave_web_search'));
 }
 
+async function expectLegacyWebTool(url, token) {
+  const legacyVersion = '2025-11-25';
+  const response = await postMcp(url, token, {
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'initialize',
+    params: { protocolVersion: legacyVersion, capabilities: {}, clientInfo },
+  });
+  assert.equal((await readLegacyResult(response)).protocolVersion, legacyVersion);
+  assert.equal(response.headers.get('MCP-Session-Id'), null);
+
+  const headers = { 'MCP-Protocol-Version': legacyVersion };
+  const ready = await postMcp(
+    url,
+    token,
+    { jsonrpc: '2.0', method: 'notifications/initialized' },
+    headers,
+  );
+  assert.equal(ready.status, 202);
+
+  const list = await postMcp(url, token, { jsonrpc: '2.0', id: 2, method: 'tools/list' }, headers);
+  const { tools } = await readLegacyResult(list);
+  assert(tools.some(tool => tool.name === 'brave_web_search'));
+}
+
 await withPackagedServer({ BRAVE_MCP_HTTP_API_KEY: staticKey }, async url => {
   const rejected = await toolsList(url, 'wrong-static-key');
   assert.equal(rejected.status, 401);
   await rejected.body?.cancel();
   await expectWebTool(url, staticKey);
+  await expectLegacyWebTool(url, staticKey);
 });
 
 const issuer = `https://${host}:${await listen(provider)}`;

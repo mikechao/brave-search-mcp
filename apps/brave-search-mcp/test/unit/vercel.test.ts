@@ -262,9 +262,13 @@ it.each(['discovery', 'JWKS'] as const)(
   },
 );
 
-it.each(['jwks', 'jwt-introspect'])(
-  'enforces required auth and serves canonical OAuth through rewritten URLs with %s',
-  async strategy => {
+it.each([
+  { strategy: 'jwks', mode: 'legacy', revision: '2025-11-25' },
+  { strategy: 'jwks', mode: { pin: '2026-07-28' }, revision: '2026-07-28' },
+  { strategy: 'jwt-introspect', mode: { pin: '2026-07-28' }, revision: '2026-07-28' },
+] as const)(
+  'enforces auth and serves OAuth through rewritten URLs with $strategy on $revision',
+  async ({ strategy, mode, revision }) => {
     vi.stubEnv('BRAVE_MCP_REQUIRE_AUTH', 'true');
     vi.stubEnv('BRAVE_MCP_UI', 'true');
     const { default: handler } = await import('../../src/vercel.js');
@@ -377,7 +381,7 @@ it.each(['jwks', 'jwt-introspect'])(
     });
     const client = new Client(
       { name: 'vercel-test', version: '1.0.0' },
-      { versionNegotiation: { mode: { pin: '2026-07-28' } } },
+      { versionNegotiation: { mode } },
     );
     try {
       await client.connect(
@@ -386,6 +390,7 @@ it.each(['jwks', 'jwt-introspect'])(
           fetch: (url, init) => fetchRewritten(new Request(url, init)),
         }),
       );
+      expect(client.getNegotiatedProtocolVersion()).toBe(revision);
       const result = await client.callTool({
         name: TOOL_NAMES.web,
         arguments: { query: 'fixture query' },

@@ -8,7 +8,9 @@ An MCP Server implementation that integrates the [Brave Search API](https://brav
 
 ## MCP client compatibility
 
-HTTP and stdio clients must support MCP protocol revision [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28) and use `server/discover`. The server rejects the older `initialize` handshake on both transports. When using the v2 TypeScript SDK, pin the client with `{ versionNegotiation: { mode: { pin: '2026-07-28' } } }`.
+The server supports MCP revision `2026-07-28` and the `initialize` handshake for `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`, and `2024-10-07`. Connect over stdio or use stateless Streamable HTTP at `/mcp`. If your client uses the older HTTP+SSE transport, switch it to Streamable HTTP or stdio. [MCP transport compatibility](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#backwards-compatibility)
+
+The v2 TypeScript SDK client uses `initialize` by default. Set `versionNegotiation.mode` to `'auto'` to discover `2026-07-28` or to `{ pin: '2026-07-28' }` to require it. [SDK protocol versions](https://ts.sdk.modelcontextprotocol.io/v2/protocol-versions)
 
 ## Features
 

@@ -57,7 +57,7 @@ export async function startStdioServer(
 
   runWithCallerIdentity(identity, () => {
     serveStdio(createServer, {
-      legacy: 'reject',
+      legacy: 'serve',
       transport: new CallerContextStdioTransport(),
       onerror: error => console.error('MCP stdio error:', error),
     });

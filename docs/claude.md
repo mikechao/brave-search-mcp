@@ -14,7 +14,7 @@
 
 ## Claude Code
 
-Claude Code can connect over stdio or HTTP when its v2 MCP runtime negotiates revision `2026-07-28`. On a Claude Code version that supports both runtimes, set `MCP_SDK_GENERATION=v2` and `MCP_PROTOCOL_NEGOTIATION=auto` in the environment that starts Claude Code to select the v2 runtime and enable discovery. See the [Claude Code MCP runtime documentation](https://code.claude.com/docs/en/mcp#mcp-client-runtimes).
+Both Claude Code MCP runtimes can connect over stdio or Streamable HTTP. The v1 runtime uses `initialize`, and the v2 runtime can also discover revision `2026-07-28`. To explicitly select the v2 runtime and enable discovery, start Claude Code with `MCP_SDK_GENERATION=v2` and `MCP_PROTOCOL_NEGOTIATION=auto`. [Claude Code MCP runtimes](https://code.claude.com/docs/en/mcp#mcp-client-runtimes)
 
 *Windows:**
 
