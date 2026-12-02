@@ -44,21 +44,22 @@ export function useMcpApp<TToolInput extends ToolInput = ToolInput>({
     let isMounted = true;
     const appInstance = new App(appInfo, capabilities ?? {}, { autoResize });
 
-    appInstance.ontoolinput = (params) => {
+    appInstance.ontoolinput = params => {
       setToolInputs((params.arguments ?? null) as TToolInput | null);
       setToolInputsPartial(null);
     };
-    appInstance.ontoolinputpartial = (params) => {
+    appInstance.ontoolinputpartial = params => {
       setToolInputsPartial((params.arguments ?? null) as TToolInput | null);
     };
-    appInstance.ontoolresult = (params) => {
+    appInstance.ontoolresult = params => {
       setToolResult(params as ToolResult);
     };
-    appInstance.onhostcontextchanged = (params) => {
+    appInstance.onhostcontextchanged = params => {
       setHostContext(prev => ({ ...prev, ...params }));
     };
 
-    appInstance.connect(new PostMessageTransport(window.parent, window.parent))
+    appInstance
+      .connect(new PostMessageTransport(window.parent, window.parent))
       .then(() => {
         if (!isMounted) {
           appInstance.close();
@@ -67,12 +68,10 @@ export function useMcpApp<TToolInput extends ToolInput = ToolInput>({
 
         setApp(appInstance);
         const ctx = appInstance.getHostContext();
-        if (ctx)
-          setHostContext(ctx);
+        if (ctx) setHostContext(ctx);
       })
-      .catch((connectError) => {
-        if (!isMounted)
-          return;
+      .catch(connectError => {
+        if (!isMounted) return;
         setError(connectError instanceof Error ? connectError : new Error(String(connectError)));
       });
 
@@ -83,8 +82,7 @@ export function useMcpApp<TToolInput extends ToolInput = ToolInput>({
   }, [appInfo, capabilities, autoResize]);
 
   const requireApp = useCallback(() => {
-    if (!app)
-      throw new Error('MCP App is not connected yet.');
+    if (!app) throw new Error('MCP App is not connected yet.');
     return app;
   }, [app]);
 
@@ -104,10 +102,13 @@ export function useMcpApp<TToolInput extends ToolInput = ToolInput>({
     params => requireApp().sendLog(params),
     [requireApp],
   );
-  const requestDisplayMode = useCallback(async (mode: DisplayMode) => {
-    const result = await requireApp().requestDisplayMode({ mode });
-    return result.mode;
-  }, [requireApp]);
+  const requestDisplayMode = useCallback(
+    async (mode: DisplayMode) => {
+      const result = await requireApp().requestDisplayMode({ mode });
+      return result.mode;
+    },
+    [requireApp],
+  );
 
   return {
     app,

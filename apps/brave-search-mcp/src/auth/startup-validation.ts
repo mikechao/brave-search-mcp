@@ -10,11 +10,16 @@ export function validateHttpAuthConfig(auth: AuthConfig, warn: (message: string)
     warn('Warning: auth.httpApiKey is ignored in HTTP mode because auth.oauth takes precedence');
 }
 
-export function warnIgnoredHttpAuthEnv(env: NodeJS.ProcessEnv, warn: (message: string) => void): void {
-  const hasHttpAuthEnv = env.BRAVE_MCP_HTTP_API_KEY !== undefined
-    || env.BRAVE_MCP_REQUIRE_AUTH !== undefined
-    || env.BRAVE_MCP_JWKS_URI !== undefined
-    || Object.keys(env).some(name => name.startsWith('BRAVE_MCP_AUTH_') || name.startsWith('BRAVE_MCP_OAUTH_'));
-  if (hasHttpAuthEnv)
-    warn('Warning: HTTP auth configuration is ignored in stdio mode');
+export function warnIgnoredHttpAuthEnv(
+  env: NodeJS.ProcessEnv,
+  warn: (message: string) => void,
+): void {
+  const hasHttpAuthEnv =
+    env.BRAVE_MCP_HTTP_API_KEY !== undefined ||
+    env.BRAVE_MCP_REQUIRE_AUTH !== undefined ||
+    env.BRAVE_MCP_JWKS_URI !== undefined ||
+    Object.keys(env).some(
+      name => name.startsWith('BRAVE_MCP_AUTH_') || name.startsWith('BRAVE_MCP_OAUTH_'),
+    );
+  if (hasHttpAuthEnv) warn('Warning: HTTP auth configuration is ignored in stdio mode');
 }

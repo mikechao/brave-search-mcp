@@ -6,7 +6,12 @@ import { promisify } from 'node:util';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
-import { OAUTH_FIXTURE_AUDIENCE, OAUTH_FIXTURE_ISSUER, OAUTH_FIXTURE_RESOURCE_URL, startOAuthProviderStub } from '../helpers/oauth-fixtures.js';
+import {
+  OAUTH_FIXTURE_AUDIENCE,
+  OAUTH_FIXTURE_ISSUER,
+  OAUTH_FIXTURE_RESOURCE_URL,
+  startOAuthProviderStub,
+} from '../helpers/oauth-fixtures.js';
 import { connectStdio } from '../helpers/v2-stdio-client.js';
 
 const run = promisify(execFile);
@@ -35,34 +40,38 @@ it.each([
     stderr: 'pipe',
   });
   let stderr = '';
-  transport.stderr?.on('data', (chunk) => {
+  transport.stderr?.on('data', chunk => {
     stderr += String(chunk);
   });
   try {
     const client = await connectStdio(transport);
     try {
-      await vi.waitFor(() => expect(stderr).toContain('HTTP auth configuration is ignored in stdio mode'));
+      await vi.waitFor(() =>
+        expect(stderr).toContain('HTTP auth configuration is ignored in stdio mode'),
+      );
       const { tools } = await client.listTools();
       expect(tools.map(tool => tool.name)).toContain(TOOL_NAMES.web);
       expect(upstream).not.toHaveBeenCalled();
-    }
-    finally {
+    } finally {
       await client.close();
     }
-  }
-  finally {
+  } finally {
     await provider.close();
   }
 });
 
 it('exits before listening when HTTP auth is required without a configured mechanism', async () => {
-  await expect(run(process.execPath, ['dist/index.js', '--http'], {
-    env: { BRAVE_API_KEY: 'fixture-brave-key', BRAVE_MCP_REQUIRE_AUTH: 'true', PORT: '0' },
-    timeout: 3000,
-  })).rejects.toMatchObject({
+  await expect(
+    run(process.execPath, ['dist/index.js', '--http'], {
+      env: { BRAVE_API_KEY: 'fixture-brave-key', BRAVE_MCP_REQUIRE_AUTH: 'true', PORT: '0' },
+      timeout: 3000,
+    }),
+  ).rejects.toMatchObject({
     code: 1,
     stdout: '',
-    stderr: expect.stringContaining('BRAVE_MCP_REQUIRE_AUTH=true requires auth.httpApiKey or auth.oauth'),
+    stderr: expect.stringContaining(
+      'BRAVE_MCP_REQUIRE_AUTH=true requires auth.httpApiKey or auth.oauth',
+    ),
   });
 });
 
@@ -74,67 +83,87 @@ it.each([
   },
   {
     problem: 'OAuth has only an opaque audience and no public resource URL',
-    env: { BRAVE_MCP_OAUTH_ISSUER: OAUTH_FIXTURE_ISSUER, BRAVE_MCP_OAUTH_AUDIENCE: OAUTH_FIXTURE_AUDIENCE },
+    env: {
+      BRAVE_MCP_OAUTH_ISSUER: OAUTH_FIXTURE_ISSUER,
+      BRAVE_MCP_OAUTH_AUDIENCE: OAUTH_FIXTURE_AUDIENCE,
+    },
     error: 'OAuth requires the public HTTPS /mcp URL',
   },
   {
     problem: 'OAuth audience is configured without an issuer alongside a static key',
-    env: { BRAVE_MCP_OAUTH_AUDIENCE: OAUTH_FIXTURE_AUDIENCE, BRAVE_MCP_HTTP_API_KEY: 'fixture-http-key' },
+    env: {
+      BRAVE_MCP_OAUTH_AUDIENCE: OAUTH_FIXTURE_AUDIENCE,
+      BRAVE_MCP_HTTP_API_KEY: 'fixture-http-key',
+    },
     error: 'auth.oauth.issuer is required',
   },
-  ...['BRAVE_MCP_JWKS_URI', 'BRAVE_MCP_AUTH_AUDIENCE', 'BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS'].map(name => ({
-    problem: `removed ${name} is blank alongside a static key`,
-    env: { [name]: '', BRAVE_MCP_HTTP_API_KEY: 'fixture-http-key' },
-    error: `standalone JWT authentication was removed. Unset ${name}`,
-  })),
+  ...['BRAVE_MCP_JWKS_URI', 'BRAVE_MCP_AUTH_AUDIENCE', 'BRAVE_MCP_AUTH_CLOCK_SKEW_SECONDS'].map(
+    name => ({
+      problem: `removed ${name} is blank alongside a static key`,
+      env: { [name]: '', BRAVE_MCP_HTTP_API_KEY: 'fixture-http-key' },
+      error: `standalone JWT authentication was removed. Unset ${name}`,
+    }),
+  ),
   {
     problem: 'a request cap is configured',
     env: { BRAVE_MCP_REQUEST_LIMIT: '1', BRAVE_MCP_HTTP_API_KEY: 'fixture-http-key' },
     error: 'BRAVE_MCP_REQUEST_LIMIT is supported only in stdio mode',
   },
 ])('exits before listening when $problem', async ({ env, error }) => {
-  await expect(run(process.execPath, ['dist/index.js', '--http'], {
-    env: { ...env, BRAVE_API_KEY: 'fixture-brave-key', PORT: '0' },
-    timeout: 3000,
-  })).rejects.toMatchObject({
+  await expect(
+    run(process.execPath, ['dist/index.js', '--http'], {
+      env: { ...env, BRAVE_API_KEY: 'fixture-brave-key', PORT: '0' },
+      timeout: 3000,
+    }),
+  ).rejects.toMatchObject({
     code: 1,
     stdout: '',
     stderr: expect.stringContaining(error),
   });
 });
 
-it.each([undefined, 'false'])('starts standalone HTTP with blank OAuth settings and requireAuth=%s', async (requireAuth) => {
-  const startup = run(process.execPath, ['dist/index.js', '--http'], {
-    env: {
-      BRAVE_API_KEY: 'fixture-brave-key',
-      BRAVE_MCP_REQUIRE_AUTH: requireAuth,
-      BRAVE_MCP_OAUTH_AUDIENCE: ' ',
-      BRAVE_MCP_OAUTH_VERIFY_STRATEGY: '',
-      BRAVE_MCP_OAUTH_CLIENT_ID: '',
-      BRAVE_MCP_OAUTH_CLIENT_SECRET: '',
-      HOST: '127.0.0.1',
-      PORT: '0',
-    },
-    timeout: 3000,
-  });
-  const stopped = startup.catch(() => {});
-  let stdout = '';
-  startup.child.stdout?.on('data', (chunk) => {
-    stdout += String(chunk);
-  });
-  try {
-    await vi.waitFor(() => expect(stdout).toContain('Server listening on http://127.0.0.1:0/mcp'), { timeout: 3000 });
-  }
-  finally {
-    startup.child.kill();
-    await stopped;
-  }
-});
+it.each([undefined, 'false'])(
+  'starts standalone HTTP with blank OAuth settings and requireAuth=%s',
+  async requireAuth => {
+    const startup = run(process.execPath, ['dist/index.js', '--http'], {
+      env: {
+        BRAVE_API_KEY: 'fixture-brave-key',
+        BRAVE_MCP_REQUIRE_AUTH: requireAuth,
+        BRAVE_MCP_OAUTH_AUDIENCE: ' ',
+        BRAVE_MCP_OAUTH_VERIFY_STRATEGY: '',
+        BRAVE_MCP_OAUTH_CLIENT_ID: '',
+        BRAVE_MCP_OAUTH_CLIENT_SECRET: '',
+        HOST: '127.0.0.1',
+        PORT: '0',
+      },
+      timeout: 3000,
+    });
+    const stopped = startup.catch(() => {});
+    let stdout = '';
+    startup.child.stdout?.on('data', chunk => {
+      stdout += String(chunk);
+    });
+    try {
+      await vi.waitFor(
+        () => expect(stdout).toContain('Server listening on http://127.0.0.1:0/mcp'),
+        { timeout: 3000 },
+      );
+    } finally {
+      startup.child.kill();
+      await stopped;
+    }
+  },
+);
 
 it('rejects a static key outside the HTTP header byte range without logging it', async () => {
   const key = 'fixture-key-secret€';
   const startup = run(process.execPath, ['dist/index.js', '--http'], {
-    env: { BRAVE_API_KEY: 'fixture-brave-key', BRAVE_MCP_HTTP_API_KEY: key, HOST: '127.0.0.1', PORT: '0' },
+    env: {
+      BRAVE_API_KEY: 'fixture-brave-key',
+      BRAVE_MCP_HTTP_API_KEY: key,
+      HOST: '127.0.0.1',
+      PORT: '0',
+    },
     timeout: 3000,
   });
   await expect(startup).rejects.toMatchObject({
@@ -142,7 +171,10 @@ it('rejects a static key outside the HTTP header byte range without logging it',
     stdout: '',
     stderr: expect.stringContaining('contains characters that cannot be sent in an HTTP header'),
   });
-  await expect(startup).rejects.toHaveProperty('stderr', expect.not.stringContaining('fixture-key-secret'));
+  await expect(startup).rejects.toHaveProperty(
+    'stderr',
+    expect.not.stringContaining('fixture-key-secret'),
+  );
 });
 
 it.each([
@@ -154,7 +186,12 @@ it.each([
   { problem: 'an empty value', key: '' },
 ])('exits before listening when the selected environment key has $problem', async ({ key }) => {
   const startup = run(process.execPath, ['dist/index.js', '--http'], {
-    env: { BRAVE_API_KEY: 'fixture-brave-key', BRAVE_MCP_HTTP_API_KEY: key, HOST: '127.0.0.1', PORT: '0' },
+    env: {
+      BRAVE_API_KEY: 'fixture-brave-key',
+      BRAVE_MCP_HTTP_API_KEY: key,
+      HOST: '127.0.0.1',
+      PORT: '0',
+    },
     timeout: 3000,
   });
 
@@ -163,8 +200,7 @@ it.each([
     stdout: '',
     stderr: expect.stringContaining('must not contain whitespace or commas'),
   });
-  if (key)
-    await expect(startup).rejects.toHaveProperty('stderr', expect.not.stringContaining(key));
+  if (key) await expect(startup).rejects.toHaveProperty('stderr', expect.not.stringContaining(key));
 });
 
 it('starts with OAuth when a lower-priority static key is invalid', async () => {
@@ -187,25 +223,28 @@ it('starts with OAuth when a lower-priority static key is invalid', async () => 
     const stopped = startup.catch(() => {});
     let stdout = '';
     let stderr = '';
-    startup.child.stdout?.on('data', (chunk) => {
+    startup.child.stdout?.on('data', chunk => {
       stdout += String(chunk);
     });
-    startup.child.stderr?.on('data', (chunk) => {
+    startup.child.stderr?.on('data', chunk => {
       stderr += String(chunk);
     });
     try {
-      await vi.waitFor(() => {
-        expect(stdout).toContain('Server listening on http://127.0.0.1:0/mcp');
-        expect(stderr).toContain('auth.httpApiKey is ignored in HTTP mode because auth.oauth takes precedence');
-      }, { timeout: 3000 });
+      await vi.waitFor(
+        () => {
+          expect(stdout).toContain('Server listening on http://127.0.0.1:0/mcp');
+          expect(stderr).toContain(
+            'auth.httpApiKey is ignored in HTTP mode because auth.oauth takes precedence',
+          );
+        },
+        { timeout: 3000 },
+      );
       expect(stderr).not.toContain(key);
-    }
-    finally {
+    } finally {
       startup.child.kill();
       await stopped;
     }
-  }
-  finally {
+  } finally {
     await provider.close();
   }
 });
@@ -313,10 +352,13 @@ describe('brave search mcp server integration', () => {
   // Skip API tests when no real API key is provided
   describe.skipIf(!process.env.BRAVE_API_KEY)('tool execution (requires BRAVE_API_KEY)', () => {
     it(`${TOOL_NAMES.web} should return results for a query`, async () => {
-      const result = await client.callTool({ name: TOOL_NAMES.web, arguments: {
-        query: 'vitest testing framework',
-        count: 3,
-      } });
+      const result = await client.callTool({
+        name: TOOL_NAMES.web,
+        arguments: {
+          query: 'vitest testing framework',
+          count: 3,
+        },
+      });
 
       expect(result).toBeDefined();
       expect(result.isError).toBeFalsy();
@@ -330,10 +372,13 @@ describe('brave search mcp server integration', () => {
     }, 30000);
 
     it(`${TOOL_NAMES.image} should return results for a query`, async () => {
-      const result = await client.callTool({ name: TOOL_NAMES.image, arguments: {
-        query: 'cats',
-        count: 3,
-      } });
+      const result = await client.callTool({
+        name: TOOL_NAMES.image,
+        arguments: {
+          query: 'cats',
+          count: 3,
+        },
+      });
 
       expect(result).toBeDefined();
       expect('content' in result).toBe(true);

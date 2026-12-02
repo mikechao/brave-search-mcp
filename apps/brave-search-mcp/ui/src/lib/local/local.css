@@ -17,12 +17,12 @@
 }
 
 /* Fullscreen mode - fill available space */
-.local-app[data-display-mode='fullscreen'] {
+.local-app[data-display-mode="fullscreen"] {
   max-height: none;
   height: 100vh;
 }
 
-.local-app[data-display-mode='fullscreen'] .local-split-view {
+.local-app[data-display-mode="fullscreen"] .local-split-view {
   max-height: none;
   flex: 1;
 }
@@ -83,7 +83,7 @@
   text-align: left;
 }
 
-html[data-theme='dark'] .local-card {
+html[data-theme="dark"] .local-card {
   box-shadow: var(--card-shadow);
 }
 
@@ -92,7 +92,7 @@ html[data-theme='dark'] .local-card {
   background: var(--accent-soft);
 }
 
-html[data-theme='dark'] .local-card:hover {
+html[data-theme="dark"] .local-card:hover {
   box-shadow: var(--card-shadow-hover);
 }
 
@@ -102,7 +102,7 @@ html[data-theme='dark'] .local-card:hover {
   box-shadow: 0 0 0 2px var(--accent);
 }
 
-html[data-theme='dark'] .local-card--selected {
+html[data-theme="dark"] .local-card--selected {
   box-shadow:
     0 0 0 2px var(--accent),
     var(--card-shadow-hover);

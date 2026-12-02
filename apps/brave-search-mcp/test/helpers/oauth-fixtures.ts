@@ -81,9 +81,13 @@ export function buildOAuthAuthorizationServerMetadata(
     code_challenge_methods_supported: ['S256'],
     token_endpoint_auth_methods_supported: ['none'],
     jwks_uri: overrides.jwks_uri ?? OAUTH_FIXTURE_JWKS_URI,
-    introspection_endpoint: overrides.introspection_endpoint ?? OAUTH_FIXTURE_INTROSPECTION_ENDPOINT,
-    introspection_endpoint_auth_methods_supported: overrides.introspection_endpoint_auth_methods_supported
-      ?? ['client_secret_basic', 'client_secret_post'],
+    introspection_endpoint:
+      overrides.introspection_endpoint ?? OAUTH_FIXTURE_INTROSPECTION_ENDPOINT,
+    introspection_endpoint_auth_methods_supported:
+      overrides.introspection_endpoint_auth_methods_supported ?? [
+        'client_secret_basic',
+        'client_secret_post',
+      ],
   };
 }
 
@@ -120,8 +124,8 @@ export async function startOAuthProviderStub(options: StartOAuthProviderStubOpti
     const requestUrl = new URL(req.url ?? '/', `http://${req.headers.host}`);
 
     if (
-      requestUrl.pathname === OAUTH_FIXTURE_DISCOVERY_PATH
-      || (discoveryMode === 'oidc-only' && requestUrl.pathname === OAUTH_FIXTURE_OIDC_DISCOVERY_PATH)
+      requestUrl.pathname === OAUTH_FIXTURE_DISCOVERY_PATH ||
+      (discoveryMode === 'oidc-only' && requestUrl.pathname === OAUTH_FIXTURE_OIDC_DISCOVERY_PATH)
     ) {
       if (discoveryMode === 'oidc-only' && requestUrl.pathname === OAUTH_FIXTURE_DISCOVERY_PATH) {
         res.writeHead(404, { 'content-type': 'application/json' });
@@ -130,11 +134,15 @@ export async function startOAuthProviderStub(options: StartOAuthProviderStubOpti
       }
 
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(buildOAuthAuthorizationServerMetadata({
-        issuer: issuerBase,
-        jwks_uri: `${issuerBase}${OAUTH_FIXTURE_JWKS_PATH}`,
-        introspection_endpoint: `${issuerBase}${OAUTH_FIXTURE_INTROSPECTION_PATH}`,
-      })));
+      res.end(
+        JSON.stringify(
+          buildOAuthAuthorizationServerMetadata({
+            issuer: issuerBase,
+            jwks_uri: `${issuerBase}${OAUTH_FIXTURE_JWKS_PATH}`,
+            introspection_endpoint: `${issuerBase}${OAUTH_FIXTURE_INTROSPECTION_PATH}`,
+          }),
+        ),
+      );
       return;
     }
 
@@ -154,7 +162,14 @@ export async function startOAuthProviderStub(options: StartOAuthProviderStubOpti
       const body = await readRequestBody(req);
       const params = new URLSearchParams(body);
 
-      if (!hasValidClientAuthentication(req.headers.authorization, params, expectedClientId, expectedClientSecret)) {
+      if (
+        !hasValidClientAuthentication(
+          req.headers.authorization,
+          params,
+          expectedClientId,
+          expectedClientSecret,
+        )
+      ) {
         res.writeHead(401, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: 'invalid_client' }));
         return;
@@ -184,7 +199,7 @@ export async function startOAuthProviderStub(options: StartOAuthProviderStubOpti
     issuer: issuerBase,
     close: async () => {
       await new Promise<void>((resolve, reject) => {
-        server.close(error => error ? reject(error) : resolve());
+        server.close(error => (error ? reject(error) : resolve()));
       });
     },
   };
@@ -192,8 +207,7 @@ export async function startOAuthProviderStub(options: StartOAuthProviderStubOpti
 
 async function readRequestBody(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
-  for await (const chunk of req)
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+  for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
   return Buffer.concat(chunks).toString('utf-8');
 }
 
@@ -203,13 +217,17 @@ function hasValidClientAuthentication(
   expectedClientId: string | undefined,
   expectedClientSecret: string | undefined,
 ): boolean {
-  if (!expectedClientId && !expectedClientSecret)
-    return true;
+  if (!expectedClientId && !expectedClientSecret) return true;
 
   if (authorizationHeader?.startsWith('Basic ')) {
-    const decoded = Buffer.from(authorizationHeader.slice('Basic '.length), 'base64').toString('utf-8');
+    const decoded = Buffer.from(authorizationHeader.slice('Basic '.length), 'base64').toString(
+      'utf-8',
+    );
     return decoded === `${expectedClientId}:${expectedClientSecret}`;
   }
 
-  return params.get('client_id') === expectedClientId && params.get('client_secret') === expectedClientSecret;
+  return (
+    params.get('client_id') === expectedClientId &&
+    params.get('client_secret') === expectedClientSecret
+  );
 }

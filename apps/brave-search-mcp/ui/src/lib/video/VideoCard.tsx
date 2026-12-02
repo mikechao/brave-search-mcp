@@ -13,14 +13,20 @@ interface VideoCardProps {
   onToggleContext?: (item: VideoItem) => void;
 }
 
-export function VideoCard({ item, index, onPlay, onOpenLink, isInContext, onToggleContext }: VideoCardProps) {
+export function VideoCard({
+  item,
+  index,
+  onPlay,
+  onOpenLink,
+  isInContext,
+  onToggleContext,
+}: VideoCardProps) {
   const isEmbeddable = Boolean(item.embedId);
 
   const handleClick = () => {
     if (isEmbeddable) {
       onPlay(item);
-    }
-    else {
+    } else {
       onOpenLink(item.url);
     }
   };
@@ -42,29 +48,27 @@ export function VideoCard({ item, index, onPlay, onOpenLink, isInContext, onTogg
       >
         {/* Thumbnail with play overlay */}
         <div className="video-thumbnail">
-          {item.thumbnail?.src
-            ? (
-                <img
-                  src={item.thumbnail.src}
-                  alt={item.title}
-                  className="video-thumbnail-image"
-                  loading="lazy"
-                />
-              )
-            : (
-                <div className="video-placeholder">
-                  <Play width={32} height={32} />
-                </div>
-              )}
+          {item.thumbnail?.src ? (
+            <img
+              src={item.thumbnail.src}
+              alt={item.title}
+              className="video-thumbnail-image"
+              loading="lazy"
+            />
+          ) : (
+            <div className="video-placeholder">
+              <Play width={32} height={32} />
+            </div>
+          )}
 
           {/* Duration badge */}
-          {item.duration && (
-            <span className="video-duration">{item.duration}</span>
-          )}
+          {item.duration && <span className="video-duration">{item.duration}</span>}
 
           {/* Play overlay */}
           <div className="video-play-overlay">
-            <div className={`video-play-button ${isEmbeddable ? 'video-play-button--youtube' : ''}`}>
+            <div
+              className={`video-play-button ${isEmbeddable ? 'video-play-button--youtube' : ''}`}
+            >
               <Play width={24} height={24} />
             </div>
           </div>
@@ -83,13 +87,7 @@ export function VideoCard({ item, index, onPlay, onOpenLink, isInContext, onTogg
 
           <div className="video-meta">
             {item.favicon && (
-              <img
-                src={item.favicon}
-                alt=""
-                className="video-favicon"
-                width={16}
-                height={16}
-              />
+              <img src={item.favicon} alt="" className="video-favicon" width={16} height={16} />
             )}
             <span className="video-creator">{item.creator}</span>
           </div>

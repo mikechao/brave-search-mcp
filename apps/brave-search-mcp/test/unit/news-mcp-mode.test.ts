@@ -44,11 +44,17 @@ it('discards a cached news page and ignores late responses when the host repeats
     expect(host.props?.toolResult).toBe(cachedPage);
     expect(host.callServerTool).toHaveBeenCalledWith({
       name: TOOL_NAMES.news,
-      arguments: { query, count: 10, offset: 1, freshness: 'pd', justification: 'Find current coverage' },
+      arguments: {
+        query,
+        count: 10,
+        offset: 1,
+        freshness: 'pd',
+        justification: 'Find current coverage',
+      },
     });
 
     let resolveLatePage!: (result: ToolResult) => void;
-    const latePage = new Promise<ToolResult>((resolve) => {
+    const latePage = new Promise<ToolResult>(resolve => {
       resolveLatePage = resolve;
     });
     host.callServerTool.mockReturnValueOnce(latePage);
@@ -74,8 +80,7 @@ it('discards a cached news page and ignores late responses when the host repeats
       await loadingPreviousPage;
     });
     expect(host.props?.toolResult).toBe(newFirstPage);
-  }
-  finally {
+  } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
   }

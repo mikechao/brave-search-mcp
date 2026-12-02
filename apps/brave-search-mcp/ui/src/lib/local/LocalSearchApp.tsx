@@ -49,7 +49,9 @@ export default function LocalSearchApp({
   const isLoading = externalIsLoading ?? internalLoading;
 
   // Access structured content from _meta (new location) or top-level (legacy)
-  const data = (toolResult?._meta?.structuredContent ?? toolResult?.structuredContent) as LocalSearchData | undefined;
+  const data = (toolResult?._meta?.structuredContent ?? toolResult?.structuredContent) as
+    | LocalSearchData
+    | undefined;
 
   const items = data?.items ?? [];
   const webFallbackItems = data?.webFallbackItems ?? EMPTY_WEB_FALLBACK_ITEMS;
@@ -62,7 +64,8 @@ export default function LocalSearchApp({
   const returnedCount = isWebFallback
     ? (data?.returnedCount ?? webFallbackItems.length)
     : (data?.returnedCount ?? items.length);
-  const pageSize = data?.pageSize ?? data?.count ?? (isWebFallback ? webFallbackItems.length : items.length);
+  const pageSize =
+    data?.pageSize ?? data?.count ?? (isWebFallback ? webFallbackItems.length : items.length);
   const countLabel = isWebFallback
     ? `${returnedCount}/${pageSize} results`
     : `${returnedCount}/${pageSize} PLACES`;
@@ -85,8 +88,7 @@ export default function LocalSearchApp({
       if (isError) {
         await sendLog({ level: 'warning', data: `Open link rejected: ${url}` });
       }
-    }
-    catch (e) {
+    } catch (e) {
       await sendLog({
         level: 'error',
         data: `Open link failed: ${e instanceof Error ? e.message : String(e)}`,
@@ -106,32 +108,27 @@ export default function LocalSearchApp({
   };
 
   const handlePrevious = async () => {
-    if (!onLoadPage || isLoading || !hasPrevious)
-      return;
+    if (!onLoadPage || isLoading || !hasPrevious) return;
     setInternalLoading(true);
     try {
       await onLoadPage(currentOffset - 1);
-    }
-    finally {
+    } finally {
       setInternalLoading(false);
     }
   };
 
   const handleNext = async () => {
-    if (!onLoadPage || isLoading || !hasNext)
-      return;
+    if (!onLoadPage || isLoading || !hasNext) return;
     setInternalLoading(true);
     try {
       await onLoadPage(currentOffset + 1);
-    }
-    finally {
+    } finally {
       setInternalLoading(false);
     }
   };
 
   const handleToggleContext = (item: LocalBusinessItem) => {
-    if (!onContextChange)
-      return;
+    if (!onContextChange) return;
 
     const place: ContextPlace = {
       name: item.name,
@@ -143,17 +140,17 @@ export default function LocalSearchApp({
 
     if (isInContext(item)) {
       // Remove from context
-      onContextChange(contextPlaces.filter(p => `${p.name}-${p.address}` !== `${item.name}-${item.address}`));
-    }
-    else {
+      onContextChange(
+        contextPlaces.filter(p => `${p.name}-${p.address}` !== `${item.name}-${item.address}`),
+      );
+    } else {
       // Add to context
       onContextChange([...contextPlaces, place]);
     }
   };
 
   const handleAddAllToContext = () => {
-    if (!onContextChange)
-      return;
+    if (!onContextChange) return;
 
     const newPlaces: ContextPlace[] = items
       .filter(item => !isInContext(item))
@@ -169,7 +166,9 @@ export default function LocalSearchApp({
   };
 
   const pageNumber = currentOffset + 1;
-  const hasMapData = !isWebFallback && (items.some(item => item.coordinates) || contextPlaces.some(place => place.coordinates));
+  const hasMapData =
+    !isWebFallback &&
+    (items.some(item => item.coordinates) || contextPlaces.some(place => place.coordinates));
 
   return (
     <SearchAppLayout
@@ -178,7 +177,11 @@ export default function LocalSearchApp({
       query={data?.query}
       countLabel={countLabel}
       error={error}
-      infoBanner={isWebFallback && !error ? 'No local results found. Showing web search results instead.' : undefined}
+      infoBanner={
+        isWebFallback && !error
+          ? 'No local results found. Showing web search results instead.'
+          : undefined
+      }
       isInitialLoading={isInitialLoading}
       loadingQuery={loadingQuery}
       hasData={hasData}
@@ -186,89 +189,86 @@ export default function LocalSearchApp({
       emptyTitle="Local Search"
       emptyDescription="Ask to search for local businesses and places."
       noResultsTitle={isWebFallback ? 'No fallback results' : 'No places found'}
-      noResultsDescription={isWebFallback
-        ? 'No local results were found, and the fallback web search also returned no results.'
-        : 'Try a different location or query.'}
+      noResultsDescription={
+        isWebFallback
+          ? 'No local results were found, and the fallback web search also returned no results.'
+          : 'Try a different location or query.'
+      }
       hostContext={hostContext}
       displayMode={displayMode}
       requestDisplayMode={requestDisplayMode}
-      pagination={canPaginate
-        ? {
-            pageNumber,
-            hasPrevious,
-            hasNext,
-            isLoading,
-            onPrevious: handlePrevious,
-            onNext: handleNext,
-          }
-        : undefined}
-      context={hasContextSupport && !isWebFallback && items.length > 0
-        ? {
-            count: contextPlaces.length,
-            onAddAll: handleAddAllToContext,
-            addAllDisabled: items.every(item => isInContext(item)),
-          }
-        : undefined}
+      pagination={
+        canPaginate
+          ? {
+              pageNumber,
+              hasPrevious,
+              hasNext,
+              isLoading,
+              onPrevious: handlePrevious,
+              onNext: handleNext,
+            }
+          : undefined
+      }
+      context={
+        hasContextSupport && !isWebFallback && items.length > 0
+          ? {
+              count: contextPlaces.length,
+              onAddAll: handleAddAllToContext,
+              addAllDisabled: items.every(item => isInContext(item)),
+            }
+          : undefined
+      }
     >
-      {isWebFallback && hasWebFallbackItems
-        ? (
-            <section className="web-results-list">
-              {webFallbackItems.map((item, index) => (
-                <WebResultCard
-                  key={item.url}
-                  item={item}
-                  index={index}
-                  onOpenLink={handleOpenLink}
-                />
-              ))}
-            </section>
-          )
-        : (
-            <div className="local-split-view">
-              {/* Left: Business List */}
-              <div className="local-list" ref={listRef}>
-                {items.map((item, index) => (
-                  <LocalBusinessCard
-                    key={item.id || index}
-                    item={item}
-                    index={index}
-                    isSelected={selectedIndex === index}
-                    onSelect={() => setSelectedIndex(prev => prev === index ? null : index)}
-                    onOpenLink={handleOpenLink}
-                    isInContext={isInContext(item)}
-                    onToggleContext={hasContextSupport ? handleToggleContext : undefined}
-                  />
-                ))}
-              </div>
+      {isWebFallback && hasWebFallbackItems ? (
+        <section className="web-results-list">
+          {webFallbackItems.map((item, index) => (
+            <WebResultCard key={item.url} item={item} index={index} onOpenLink={handleOpenLink} />
+          ))}
+        </section>
+      ) : (
+        <div className="local-split-view">
+          {/* Left: Business List */}
+          <div className="local-list" ref={listRef}>
+            {items.map((item, index) => (
+              <LocalBusinessCard
+                key={item.id || index}
+                item={item}
+                index={index}
+                isSelected={selectedIndex === index}
+                onSelect={() => setSelectedIndex(prev => (prev === index ? null : index))}
+                onOpenLink={handleOpenLink}
+                isInContext={isInContext(item)}
+                onToggleContext={hasContextSupport ? handleToggleContext : undefined}
+              />
+            ))}
+          </div>
 
-              {/* Right: Map */}
-              <div className="local-map-wrapper">
-                {hasMapData
-                  ? (
-                      <Suspense
-                        fallback={(
-                          <div className="local-map-empty">
-                            <p>Loading map...</p>
-                          </div>
-                        )}
-                      >
-                        <LocalMap
-                          items={items}
-                          selectedIndex={selectedIndex}
-                          onSelectIndex={handleSelectFromMap}
-                          displayMode={displayMode}
-                          contextPlaces={contextPlaces}
-                        />
-                      </Suspense>
-                    )
-                  : (
-                      <div className="local-map-empty">
-                        <p>No location data available</p>
-                      </div>
-                    )}
+          {/* Right: Map */}
+          <div className="local-map-wrapper">
+            {hasMapData ? (
+              <Suspense
+                fallback={
+                  <div className="local-map-empty">
+                    <p>Loading map...</p>
+                  </div>
+                }
+              >
+                <LocalMap
+                  items={items}
+                  selectedIndex={selectedIndex}
+                  onSelectIndex={handleSelectFromMap}
+                  displayMode={displayMode}
+                  contextPlaces={contextPlaces}
+                />
+              </Suspense>
+            ) : (
+              <div className="local-map-empty">
+                <p>No location data available</p>
               </div>
-            </div>
-          )}
+            )}
+          </div>
+        </div>
+      )}
     </SearchAppLayout>
   );
 }

@@ -33,27 +33,18 @@ export function NewsCard({ item, index, onOpenLink, isInContext, onToggleContext
         style={{ animationDelay: `${index * 60}ms` }}
       >
         <div className="news-thumbnail">
-          {item.thumbnail?.src
-            ? (
-                <img
-                  src={item.thumbnail.src}
-                  alt=""
-                  className="news-thumbnail-img"
-                  loading="lazy"
-                />
-              )
-            : (
-                <div className="news-placeholder">
-                  <NewsPaper width={24} height={24} />
-                </div>
-              )}
+          {item.thumbnail?.src ? (
+            <img src={item.thumbnail.src} alt="" className="news-thumbnail-img" loading="lazy" />
+          ) : (
+            <div className="news-placeholder">
+              <NewsPaper width={24} height={24} />
+            </div>
+          )}
         </div>
         <div className="news-content">
           <div className="news-header">
             <span className="news-source">
-              {item.favicon && (
-                <img src={item.favicon} alt="" className="news-favicon" />
-              )}
+              {item.favicon && <img src={item.favicon} alt="" className="news-favicon" />}
               {item.source}
             </span>
             <span className="news-age">{item.age}</span>

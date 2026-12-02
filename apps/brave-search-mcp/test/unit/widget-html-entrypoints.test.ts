@@ -76,15 +76,19 @@ describe('widget html entrypoints', () => {
 
   it.each(Object.keys(TOOL_NAMES).filter(route => route !== 'llmContext'))(
     'emits valid inline JavaScript for the built %s MCP app',
-    async (route) => {
+    async route => {
       const html = await readFile(path.join(DIST_UI_ROOT, route, 'mcp-app.html'), 'utf8');
       const script = html.match(SCRIPT_REGEX)?.[1];
       expect(script?.trim()).toBeTruthy();
 
-      const { error, status, stderr } = spawnSync(process.execPath, ['--input-type=module', '--check'], {
-        input: script,
-        encoding: 'utf8',
-      });
+      const { error, status, stderr } = spawnSync(
+        process.execPath,
+        ['--input-type=module', '--check'],
+        {
+          input: script,
+          encoding: 'utf8',
+        },
+      );
       const syntaxError = stderr?.split('\n').find(line => line.startsWith('SyntaxError:'));
       expect(error).toBeUndefined();
       expect(status, syntaxError ?? 'Node could not parse the inline module').toBe(0);

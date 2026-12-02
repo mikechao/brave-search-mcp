@@ -6,7 +6,11 @@ import { createRequestContext, runWithRequestContext } from '../../src/auth/iden
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
 import { BraveLocalSearchTool } from '../../src/tools/BraveLocalSearchTool.js';
 import { createMockBraveSearch } from '../mocks/index.js';
-import { getFirstTextContent, getMetaStructuredContent, getStructuredContent } from './tool-result-helpers.js';
+import {
+  getFirstTextContent,
+  getMetaStructuredContent,
+  getStructuredContent,
+} from './tool-result-helpers.js';
 
 interface LocalStructuredContent {
   query: string;
@@ -75,7 +79,9 @@ describe('braveLocalSearchTool', () => {
         query: 'pizza near me',
         count: 4,
         moreResultsAvailable: true,
-        items: [{ title: 'Pizza Place', url: 'https://example.com/pizza', description: 'Pizza nearby' }],
+        items: [
+          { title: 'Pizza Place', url: 'https://example.com/pizza', description: 'Pizza nearby' },
+        ],
       },
     };
     executeWebFallback.mockResolvedValue(fallbackResult);
@@ -107,7 +113,14 @@ describe('braveLocalSearchTool', () => {
       offset: 0,
       moreResultsAvailable: false,
       items: [],
-      webFallbackItems: [{ title: 'Pizza Place', url: 'https://example.com/pizza', description: 'Pizza nearby', domain: '' }],
+      webFallbackItems: [
+        {
+          title: 'Pizza Place',
+          url: 'https://example.com/pizza',
+          description: 'Pizza nearby',
+          domain: '',
+        },
+      ],
       fallbackToWeb: true,
     });
     expect(log).toHaveBeenCalledWith(
@@ -162,7 +175,9 @@ describe('braveLocalSearchTool', () => {
       offset: 0,
     });
 
-    expect(getFirstTextContent(result)).toBe('No local results found for "brunch". Web results are displayed in the widget. Ask the user to share any result they want to discuss.');
+    expect(getFirstTextContent(result)).toBe(
+      'No local results found for "brunch". Web results are displayed in the widget. Ask the user to share any result they want to discuss.',
+    );
     expect(result.structuredContent).toEqual({ summary: getFirstTextContent(result) });
     const structured = getMetaStructuredContent<LocalStructuredContent>(result);
     expect(structured).toEqual({
@@ -342,7 +357,9 @@ describe('braveLocalSearchTool', () => {
           rating: { ratingValue: 4.8, reviewCount: 210 },
           serves_cuisine: ['Coffee', 'Bakery'],
           opening_hours: {
-            current_day: [{ opens: '08:00', closes: '17:00', full_name: 'Monday', abbr_name: 'Mon' }],
+            current_day: [
+              { opens: '08:00', closes: '17:00', full_name: 'Monday', abbr_name: 'Mon' },
+            ],
             days: [[{ opens: '08:00', closes: '17:00', full_name: 'Monday', abbr_name: 'Mon' }]],
           },
         },
@@ -407,69 +424,88 @@ describe('braveLocalSearchTool', () => {
       true,
     );
 
-    mockBraveSearch.webSearch.mockImplementation(async (_query: string, options?: { offset?: number }) => ({
-      type: 'search',
-      query: { original: 'coffee seattle', more_results_available: true },
-      locations: {
-        results: options?.offset === 1
-          ? [{ id: 'loc-3' }, { id: 'loc-4' }]
-          : [{ id: 'loc-1' }, { id: 'loc-2' }, { id: 'loc-3' }, { id: 'loc-4' }],
-      },
-    } as unknown as Awaited<ReturnType<BraveSearch['webSearch']>>));
-
-    mockBraveSearch.localPoiSearch.mockImplementation(async (ids: string[]) => ({
-      type: 'local_pois',
-      results: ids.map((id) => {
-        if (id === 'loc-3') {
-          return {
-            type: 'location_result',
-            title: 'Cafe Three',
-            url: 'https://example.com/cafe-three',
-            description: 'Cafe',
-            family_friendly: true,
-            provider_url: 'https://maps.example.com/cafe-three',
-            postal_address: { displayAddress: '300 Pine St, Seattle, WA' },
-            coordinates: [47.612, -122.338],
-            contact: { telephone: '555-333-0000', email: 'three@cafe.example' },
-            price_range: '$$',
-            rating: { ratingValue: 4.6, reviewCount: 130 },
-            serves_cuisine: ['Coffee', 'Pastries'],
-            opening_hours: {
-              current_day: [{ opens: '07:00', closes: '16:00', full_name: 'Monday', abbr_name: 'Mon' }],
-              days: [[{ opens: '07:00', closes: '16:00', full_name: 'Monday', abbr_name: 'Mon' }]],
-            },
-          };
-        }
-
-        return {
-          type: 'location_result',
-          title: 'Cafe Four',
-          url: 'https://example.com/cafe-four',
-          description: 'Cafe',
-          family_friendly: true,
-          provider_url: 'https://maps.example.com/cafe-four',
-          postal_address: { displayAddress: '400 Pine St, Seattle, WA' },
-          coordinates: [47.613, -122.339],
-          contact: { telephone: '555-444-0000', email: 'four@cafe.example' },
-          price_range: '$$$',
-          rating: { ratingValue: 4.9, reviewCount: 90 },
-          serves_cuisine: ['Coffee', 'Brunch'],
-          opening_hours: {
-            current_day: [{ opens: '08:00', closes: '17:00', full_name: 'Monday', abbr_name: 'Mon' }],
-            days: [[{ opens: '08:00', closes: '17:00', full_name: 'Monday', abbr_name: 'Mon' }]],
+    mockBraveSearch.webSearch.mockImplementation(
+      async (_query: string, options?: { offset?: number }) =>
+        ({
+          type: 'search',
+          query: { original: 'coffee seattle', more_results_available: true },
+          locations: {
+            results:
+              options?.offset === 1
+                ? [{ id: 'loc-3' }, { id: 'loc-4' }]
+                : [{ id: 'loc-1' }, { id: 'loc-2' }, { id: 'loc-3' }, { id: 'loc-4' }],
           },
-        };
-      }),
-    } as unknown as Awaited<ReturnType<BraveSearch['localPoiSearch']>>));
+        }) as unknown as Awaited<ReturnType<BraveSearch['webSearch']>>,
+    );
 
-    mockBraveSearch.localDescriptionsSearch.mockImplementation(async (ids: string[]) => ({
-      type: 'local_descriptions',
-      results: ids.map(id => ({
-        type: 'local_description',
-        id,
-        description: id === 'loc-3' ? 'Known for espresso drinks.' : 'Known for brunch specials.',
-      })),
-    } as unknown as Awaited<ReturnType<BraveSearch['localDescriptionsSearch']>>));
+    mockBraveSearch.localPoiSearch.mockImplementation(
+      async (ids: string[]) =>
+        ({
+          type: 'local_pois',
+          results: ids.map(id => {
+            if (id === 'loc-3') {
+              return {
+                type: 'location_result',
+                title: 'Cafe Three',
+                url: 'https://example.com/cafe-three',
+                description: 'Cafe',
+                family_friendly: true,
+                provider_url: 'https://maps.example.com/cafe-three',
+                postal_address: { displayAddress: '300 Pine St, Seattle, WA' },
+                coordinates: [47.612, -122.338],
+                contact: { telephone: '555-333-0000', email: 'three@cafe.example' },
+                price_range: '$$',
+                rating: { ratingValue: 4.6, reviewCount: 130 },
+                serves_cuisine: ['Coffee', 'Pastries'],
+                opening_hours: {
+                  current_day: [
+                    { opens: '07:00', closes: '16:00', full_name: 'Monday', abbr_name: 'Mon' },
+                  ],
+                  days: [
+                    [{ opens: '07:00', closes: '16:00', full_name: 'Monday', abbr_name: 'Mon' }],
+                  ],
+                },
+              };
+            }
+
+            return {
+              type: 'location_result',
+              title: 'Cafe Four',
+              url: 'https://example.com/cafe-four',
+              description: 'Cafe',
+              family_friendly: true,
+              provider_url: 'https://maps.example.com/cafe-four',
+              postal_address: { displayAddress: '400 Pine St, Seattle, WA' },
+              coordinates: [47.613, -122.339],
+              contact: { telephone: '555-444-0000', email: 'four@cafe.example' },
+              price_range: '$$$',
+              rating: { ratingValue: 4.9, reviewCount: 90 },
+              serves_cuisine: ['Coffee', 'Brunch'],
+              opening_hours: {
+                current_day: [
+                  { opens: '08:00', closes: '17:00', full_name: 'Monday', abbr_name: 'Mon' },
+                ],
+                days: [
+                  [{ opens: '08:00', closes: '17:00', full_name: 'Monday', abbr_name: 'Mon' }],
+                ],
+              },
+            };
+          }),
+        }) as unknown as Awaited<ReturnType<BraveSearch['localPoiSearch']>>,
+    );
+
+    mockBraveSearch.localDescriptionsSearch.mockImplementation(
+      async (ids: string[]) =>
+        ({
+          type: 'local_descriptions',
+          results: ids.map(id => ({
+            type: 'local_description',
+            id,
+            description:
+              id === 'loc-3' ? 'Known for espresso drinks.' : 'Known for brunch specials.',
+          })),
+        }) as unknown as Awaited<ReturnType<BraveSearch['localDescriptionsSearch']>>,
+    );
 
     const result = await tool.executeCore({
       query: 'coffee seattle',
@@ -615,16 +651,15 @@ describe('braveLocalSearchTool', () => {
       ],
     } as unknown as Awaited<ReturnType<BraveSearch['localPoiSearch']>>);
 
-    mockBraveSearch.localDescriptionsSearch.mockRejectedValue(new Error('descriptions unavailable'));
+    mockBraveSearch.localDescriptionsSearch.mockRejectedValue(
+      new Error('descriptions unavailable'),
+    );
 
     const result = await tool.executeCore({ query: 'library', count: 3, offset: 0 });
 
     const { items } = getStructuredContent<LocalStructuredContent>(result);
     expect(items).toEqual([{ id: 'loc-x', name: 'City Library', address: '1 Main St' }]);
-    expect(log).toHaveBeenCalledWith(
-      'Error: descriptions unavailable',
-      'error',
-    );
+    expect(log).toHaveBeenCalledWith('Error: descriptions unavailable', 'error');
   });
 
   it('returns no-local-results state when POI payload is empty', async () => {
@@ -749,7 +784,9 @@ describe('braveLocalSearchTool interceptors', () => {
     const mockBraveSearch = createMockBraveSearch();
     const capturedContexts: ToolInterceptorContext[] = [];
     const spyInterceptor: ToolInterceptor = {
-      async before(ctx) { capturedContexts.push({ ...ctx }); },
+      async before(ctx) {
+        capturedContexts.push({ ...ctx });
+      },
     };
     const tool = new BraveLocalSearchTool(
       vi.fn(),
@@ -767,14 +804,16 @@ describe('braveLocalSearchTool interceptors', () => {
 
     mockBraveSearch.localPoiSearch.mockResolvedValue({
       type: 'local_pois',
-      results: [{
-        id: '1',
-        name: 'Pizza Place',
-        address: { street_address: '1 Main St', city: 'Springfield', state: 'IL', country: 'US' },
-        coordinates: { latitude: 0, longitude: 0 },
-        phone: '',
-        rating: { ratingValue: 4.5, ratingCount: 10 },
-      }],
+      results: [
+        {
+          id: '1',
+          name: 'Pizza Place',
+          address: { street_address: '1 Main St', city: 'Springfield', state: 'IL', country: 'US' },
+          coordinates: { latitude: 0, longitude: 0 },
+          phone: '',
+          rating: { ratingValue: 4.5, ratingCount: 10 },
+        },
+      ],
     } as unknown as Awaited<ReturnType<BraveSearch['localPoiSearch']>>);
 
     mockBraveSearch.localDescriptionsSearch.mockResolvedValue({

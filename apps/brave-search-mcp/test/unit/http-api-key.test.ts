@@ -13,8 +13,10 @@ describe('http-api-key auth helper', () => {
     });
   });
 
-  it.each(['wrong-key!', 'short', 'sécret-key'])('rejects the incorrect key %j', async (token) => {
+  it.each(['wrong-key!', 'short', 'sécret-key'])('rejects the incorrect key %j', async token => {
     const verifier = createHttpApiKeyVerifier('secret-key');
-    await expect(verifier.verifyAccessToken(token)).rejects.toMatchObject({ code: OAuthErrorCode.InvalidToken });
+    await expect(verifier.verifyAccessToken(token)).rejects.toMatchObject({
+      code: OAuthErrorCode.InvalidToken,
+    });
   });
 });

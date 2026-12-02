@@ -69,11 +69,14 @@ function parseArgs(argv) {
 
 function discoverEntrypoints() {
   if (!fs.existsSync(LIB_ROOT)) {
-    throw new Error(`Missing UI lib directory: ${LIB_ROOT}. Expected entries under ui/src/lib/<route>/*.html.`);
+    throw new Error(
+      `Missing UI lib directory: ${LIB_ROOT}. Expected entries under ui/src/lib/<route>/*.html.`,
+    );
   }
 
   // We intentionally match one route directory deep to mirror ui/src/lib/*/<entry>.html.
-  const routeDirs = fs.readdirSync(LIB_ROOT, { withFileTypes: true })
+  const routeDirs = fs
+    .readdirSync(LIB_ROOT, { withFileTypes: true })
     .filter(entry => entry.isDirectory())
     .map(entry => entry.name)
     .sort((a, b) => a.localeCompare(b));
@@ -83,10 +86,8 @@ function discoverEntrypoints() {
   for (const route of routeDirs) {
     for (const filename of ENTRY_FILES) {
       const fullPath = path.join(LIB_ROOT, route, filename);
-      if (!fs.existsSync(fullPath))
-        continue;
-      if (!fs.statSync(fullPath).isFile())
-        continue;
+      if (!fs.existsSync(fullPath)) continue;
+      if (!fs.statSync(fullPath).isFile()) continue;
 
       entrypoints.push({
         route,
@@ -98,10 +99,11 @@ function discoverEntrypoints() {
 
   const sorted = entrypoints.sort((a, b) => {
     const routeCompare = a.route.localeCompare(b.route);
-    if (routeCompare !== 0)
-      return routeCompare;
-    return (VARIANT_ORDER.get(a.filename) ?? Number.MAX_SAFE_INTEGER)
-      - (VARIANT_ORDER.get(b.filename) ?? Number.MAX_SAFE_INTEGER);
+    if (routeCompare !== 0) return routeCompare;
+    return (
+      (VARIANT_ORDER.get(a.filename) ?? Number.MAX_SAFE_INTEGER) -
+      (VARIANT_ORDER.get(b.filename) ?? Number.MAX_SAFE_INTEGER)
+    );
   });
 
   if (sorted.length === 0) {
@@ -138,8 +140,7 @@ function main() {
   let args;
   try {
     args = parseArgs(process.argv.slice(2));
-  }
-  catch (error) {
+  } catch (error) {
     console.error(`[build-ui] ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
     return;
@@ -153,25 +154,21 @@ function main() {
   let entrypoints;
   try {
     entrypoints = discoverEntrypoints();
-  }
-  catch (error) {
+  } catch (error) {
     console.error(`[build-ui] ${error instanceof Error ? error.message : String(error)}`);
     process.exitCode = 1;
     return;
   }
 
   console.log(`[build-ui] Discovered ${entrypoints.length} UI entrypoint(s):`);
-  for (const entry of entrypoints)
-    console.log(`  - ${entry.input}`);
+  for (const entry of entrypoints) console.log(`  - ${entry.input}`);
 
-  if (args.list)
-    return;
+  if (args.list) return;
 
   for (const [index, entry] of entrypoints.entries()) {
     try {
       runBuild(entry, index + 1, entrypoints.length);
-    }
-    catch (error) {
+    } catch (error) {
       console.error(`[build-ui] ${error instanceof Error ? error.message : String(error)}`);
       process.exitCode = 1;
       return;

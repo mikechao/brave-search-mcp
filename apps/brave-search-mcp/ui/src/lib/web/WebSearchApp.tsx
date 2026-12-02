@@ -45,7 +45,9 @@ export default function WebSearchApp({
   contextResultsRef.current = contextResults;
 
   // Access structured content from _meta (new location) or top-level (legacy)
-  const data = (toolResult?._meta?.structuredContent ?? toolResult?.structuredContent) as WebSearchData | undefined;
+  const data = (toolResult?._meta?.structuredContent ?? toolResult?.structuredContent) as
+    | WebSearchData
+    | undefined;
 
   const items = data?.items ?? EMPTY_WEB_ITEMS;
   const error = data?.error;
@@ -64,70 +66,68 @@ export default function WebSearchApp({
   const contextUrls = useMemo(() => new Set(contextResults.map(r => r.url)), [contextResults]);
   const hasContextSupport = Boolean(onContextChange);
 
-  const handleOpenLink = useCallback(async (url: string) => {
-    try {
-      const { isError } = await openLink({ url });
-      if (isError) {
-        await sendLog({ level: 'warning', data: `Open link rejected: ${url}` });
+  const handleOpenLink = useCallback(
+    async (url: string) => {
+      try {
+        const { isError } = await openLink({ url });
+        if (isError) {
+          await sendLog({ level: 'warning', data: `Open link rejected: ${url}` });
+        }
+      } catch (e) {
+        await sendLog({
+          level: 'error',
+          data: `Open link failed: ${e instanceof Error ? e.message : String(e)}`,
+        });
       }
-    }
-    catch (e) {
-      await sendLog({
-        level: 'error',
-        data: `Open link failed: ${e instanceof Error ? e.message : String(e)}`,
-      });
-    }
-  }, [openLink, sendLog]);
+    },
+    [openLink, sendLog],
+  );
 
   const handlePrevious = useCallback(async () => {
-    if (!onLoadPage || isLoading || !hasPrevious)
-      return;
+    if (!onLoadPage || isLoading || !hasPrevious) return;
     setInternalLoading(true);
     try {
       await onLoadPage(currentOffset - 1);
-    }
-    finally {
+    } finally {
       setInternalLoading(false);
     }
   }, [hasPrevious, isLoading, onLoadPage, currentOffset]);
 
   const handleNext = useCallback(async () => {
-    if (!onLoadPage || isLoading || !hasNext)
-      return;
+    if (!onLoadPage || isLoading || !hasNext) return;
     setInternalLoading(true);
     try {
       await onLoadPage(currentOffset + 1);
-    }
-    finally {
+    } finally {
       setInternalLoading(false);
     }
   }, [hasNext, isLoading, onLoadPage, currentOffset]);
 
-  const handleToggleContext = useCallback((item: WebResultItem) => {
-    if (!onContextChange)
-      return;
-    const latestContextResults = contextResultsRef.current;
-    const isAlreadyInContext = latestContextResults.some(result => result.url === item.url);
+  const handleToggleContext = useCallback(
+    (item: WebResultItem) => {
+      if (!onContextChange) return;
+      const latestContextResults = contextResultsRef.current;
+      const isAlreadyInContext = latestContextResults.some(result => result.url === item.url);
 
-    if (isAlreadyInContext) {
-      // Remove from context
-      onContextChange(latestContextResults.filter(r => r.url !== item.url));
-    }
-    else {
-      // Add to context
-      const result: ContextResult = {
-        title: item.title,
-        url: item.url,
-        description: item.description,
-        domain: item.domain,
-      };
-      onContextChange([...latestContextResults, result]);
-    }
-  }, [onContextChange]);
+      if (isAlreadyInContext) {
+        // Remove from context
+        onContextChange(latestContextResults.filter(r => r.url !== item.url));
+      } else {
+        // Add to context
+        const result: ContextResult = {
+          title: item.title,
+          url: item.url,
+          description: item.description,
+          domain: item.domain,
+        };
+        onContextChange([...latestContextResults, result]);
+      }
+    },
+    [onContextChange],
+  );
 
   const handleAddAllToContext = useCallback(() => {
-    if (!onContextChange)
-      return;
+    if (!onContextChange) return;
     const latestContextResults = contextResultsRef.current;
     const latestContextUrls = new Set(latestContextResults.map(r => r.url));
 
@@ -140,8 +140,7 @@ export default function WebSearchApp({
         domain: item.domain,
       }));
 
-    if (newResults.length === 0)
-      return;
+    if (newResults.length === 0) return;
 
     onContextChange([...latestContextResults, ...newResults]);
   }, [items, onContextChange]);
@@ -166,23 +165,27 @@ export default function WebSearchApp({
       hostContext={hostContext}
       displayMode={displayMode}
       requestDisplayMode={requestDisplayMode}
-      pagination={canPaginate
-        ? {
-            pageNumber,
-            hasPrevious,
-            hasNext,
-            isLoading,
-            onPrevious: handlePrevious,
-            onNext: handleNext,
-          }
-        : undefined}
-      context={hasContextSupport && items.length > 0
-        ? {
-            count: contextResults.length,
-            onAddAll: handleAddAllToContext,
-            addAllDisabled: items.every(item => contextUrls.has(item.url)),
-          }
-        : undefined}
+      pagination={
+        canPaginate
+          ? {
+              pageNumber,
+              hasPrevious,
+              hasNext,
+              isLoading,
+              onPrevious: handlePrevious,
+              onNext: handleNext,
+            }
+          : undefined
+      }
+      context={
+        hasContextSupport && items.length > 0
+          ? {
+              count: contextResults.length,
+              onAddAll: handleAddAllToContext,
+              addAllDisabled: items.every(item => contextUrls.has(item.url)),
+            }
+          : undefined
+      }
     >
       <section className="web-results-list">
         {items.map((item, index) => (

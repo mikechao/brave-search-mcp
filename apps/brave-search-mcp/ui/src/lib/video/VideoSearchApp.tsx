@@ -67,7 +67,9 @@ export default function VideoSearchApp({
   const canAttemptPip = supportsPip && Boolean(requestDisplayMode);
 
   // Access structured content from _meta (new location) or top-level (legacy)
-  const data = (toolResult?._meta?.structuredContent ?? toolResult?.structuredContent) as VideoSearchData | undefined;
+  const data = (toolResult?._meta?.structuredContent ?? toolResult?.structuredContent) as
+    | VideoSearchData
+    | undefined;
 
   const items = data?.items ?? [];
   const error = data?.error;
@@ -93,8 +95,7 @@ export default function VideoSearchApp({
       if (isError) {
         await sendLog({ level: 'warning', data: `Open link rejected: ${url}` });
       }
-    }
-    catch (e) {
+    } catch (e) {
       await sendLog({
         level: 'error',
         data: `Open link failed: ${e instanceof Error ? e.message : String(e)}`,
@@ -124,8 +125,7 @@ export default function VideoSearchApp({
   }, [pendingPipAttempt]);
 
   useEffect(() => {
-    if (pendingPipAttempt === null)
-      return;
+    if (pendingPipAttempt === null) return;
 
     if (displayMode === 'pip') {
       const timeoutId = setTimeout(() => {
@@ -136,16 +136,13 @@ export default function VideoSearchApp({
       return () => clearTimeout(timeoutId);
     }
 
-    if (!pendingPipAttempt.requestCompleted)
-      return;
+    if (!pendingPipAttempt.requestCompleted) return;
 
     const attemptId = pendingPipAttempt.id;
     const timeoutId = setTimeout(() => {
-      if (latestPendingPipAttemptRef.current?.id !== attemptId)
-        return;
+      if (latestPendingPipAttemptRef.current?.id !== attemptId) return;
 
-      if (latestDisplayModeRef.current !== 'pip')
-        setPipFailed(true);
+      if (latestDisplayModeRef.current !== 'pip') setPipFailed(true);
 
       setPendingPipAttempt(null);
     }, 0);
@@ -169,17 +166,15 @@ export default function VideoSearchApp({
 
       try {
         await requestDisplayMode('pip');
-        setPendingPipAttempt((current) => {
-          if (current?.id !== attemptId)
-            return current;
+        setPendingPipAttempt(current => {
+          if (current?.id !== attemptId) return current;
 
           return {
             ...current,
             requestCompleted: true,
           };
         });
-      }
-      catch {
+      } catch {
         if (latestPendingPipAttemptRef.current?.id === attemptId) {
           setPendingPipAttempt(null);
           setPipFailed(true);
@@ -199,32 +194,27 @@ export default function VideoSearchApp({
   };
 
   const handlePrevious = async () => {
-    if (!onLoadPage || isLoading || !hasPrevious)
-      return;
+    if (!onLoadPage || isLoading || !hasPrevious) return;
     setInternalLoading(true);
     try {
       await onLoadPage(currentOffset - 1);
-    }
-    finally {
+    } finally {
       setInternalLoading(false);
     }
   };
 
   const handleNext = async () => {
-    if (!onLoadPage || isLoading || !hasNext)
-      return;
+    if (!onLoadPage || isLoading || !hasNext) return;
     setInternalLoading(true);
     try {
       await onLoadPage(currentOffset + 1);
-    }
-    finally {
+    } finally {
       setInternalLoading(false);
     }
   };
 
   const handleToggleContext = (item: VideoItem) => {
-    if (!onContextChange)
-      return;
+    if (!onContextChange) return;
 
     const video: ContextVideo = {
       title: item.title,
@@ -236,16 +226,14 @@ export default function VideoSearchApp({
     if (isInContext(item.url)) {
       // Remove from context
       onContextChange(contextVideos.filter(v => v.url !== item.url));
-    }
-    else {
+    } else {
       // Add to context
       onContextChange([...contextVideos, video]);
     }
   };
 
   const handleAddAllToContext = () => {
-    if (!onContextChange)
-      return;
+    if (!onContextChange) return;
 
     const newVideos: ContextVideo[] = items
       .filter(item => !isInContext(item.url))
@@ -285,23 +273,27 @@ export default function VideoSearchApp({
         hostContext={hostContext}
         displayMode={displayMode}
         requestDisplayMode={requestDisplayMode}
-        pagination={canPaginate
-          ? {
-              pageNumber,
-              hasPrevious,
-              hasNext,
-              isLoading,
-              onPrevious: handlePrevious,
-              onNext: handleNext,
-            }
-          : undefined}
-        context={hasContextSupport && items.length > 0
-          ? {
-              count: contextVideos.length,
-              onAddAll: handleAddAllToContext,
-              addAllDisabled: items.every(item => isInContext(item.url)),
-            }
-          : undefined}
+        pagination={
+          canPaginate
+            ? {
+                pageNumber,
+                hasPrevious,
+                hasNext,
+                isLoading,
+                onPrevious: handlePrevious,
+                onNext: handleNext,
+              }
+            : undefined
+        }
+        context={
+          hasContextSupport && items.length > 0
+            ? {
+                count: contextVideos.length,
+                onAddAll: handleAddAllToContext,
+                addAllDisabled: items.every(item => isInContext(item.url)),
+              }
+            : undefined
+        }
       >
         <section className="video-grid">
           {items.map((item, index) => (

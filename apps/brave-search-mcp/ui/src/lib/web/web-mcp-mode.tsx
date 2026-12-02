@@ -22,27 +22,34 @@ export default function WebMcpAppMode() {
     sendLog,
     requestDisplayMode,
   } = useMcpApp({ appInfo: APP_INFO });
-  const { currentResult, isLoading, loadPage } = useMcpSearchPagination(toolInputs, toolResult, callServerTool);
-  const currentData = (currentResult?._meta?.structuredContent ?? currentResult?.structuredContent) as WebSearchData | undefined;
+  const { currentResult, isLoading, loadPage } = useMcpSearchPagination(
+    toolInputs,
+    toolResult,
+    callServerTool,
+  );
+  const currentData = (currentResult?._meta?.structuredContent ??
+    currentResult?.structuredContent) as WebSearchData | undefined;
 
   const justification = toolInputs?.justification;
   const freshness = toolInputs?.freshness;
 
-  const handleLoadPage = useCallback(async (offset: number) => {
-    if (!currentData)
-      return;
+  const handleLoadPage = useCallback(
+    async (offset: number) => {
+      if (!currentData) return;
 
-    await loadPage({
-      name: TOOL_NAMES.web,
-      arguments: {
-        query: currentData.query,
-        count: currentData.pageSize ?? currentData.count ?? 10,
-        offset,
-        ...(typeof justification === 'string' ? { justification } : {}),
-        ...(typeof freshness === 'string' ? { freshness } : {}),
-      },
-    });
-  }, [currentData, freshness, justification, loadPage]);
+      await loadPage({
+        name: TOOL_NAMES.web,
+        arguments: {
+          query: currentData.query,
+          count: currentData.pageSize ?? currentData.count ?? 10,
+          offset,
+          ...(typeof justification === 'string' ? { justification } : {}),
+          ...(typeof freshness === 'string' ? { freshness } : {}),
+        },
+      });
+    },
+    [currentData, freshness, justification, loadPage],
+  );
 
   if (error) {
     return (
@@ -52,8 +59,7 @@ export default function WebMcpAppMode() {
       </div>
     );
   }
-  if (!app)
-    return <div className="loading">Connecting...</div>;
+  if (!app) return <div className="loading">Connecting...</div>;
 
   const props: WidgetProps = {
     toolInputs,

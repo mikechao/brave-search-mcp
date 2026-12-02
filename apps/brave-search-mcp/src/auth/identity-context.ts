@@ -3,13 +3,7 @@ import { randomUUID } from 'node:crypto';
 
 export type TransportKind = 'stdio' | 'http';
 
-export type AuthSource
-  = 'none'
-    | 'stdio-process'
-    | 'stdio-env'
-    | 'http-api-key'
-    | 'oauth'
-    | 'mtls';
+export type AuthSource = 'none' | 'stdio-process' | 'stdio-env' | 'http-api-key' | 'oauth' | 'mtls';
 
 export interface CallerIdentity {
   transport: TransportKind;
@@ -23,9 +17,14 @@ export interface RequestContext {
   identity: CallerIdentity;
 }
 
-const contextStorage = new AsyncLocalStorage<RequestContext | { identity: CallerIdentity; requestId?: undefined }>();
+const contextStorage = new AsyncLocalStorage<
+  RequestContext | { identity: CallerIdentity; requestId?: undefined }
+>();
 
-export function createRequestContext(identity: CallerIdentity, requestId: string = randomUUID()): RequestContext {
+export function createRequestContext(
+  identity: CallerIdentity,
+  requestId: string = randomUUID(),
+): RequestContext {
   return { requestId, identity };
 }
 

@@ -1,6 +1,12 @@
 import type { McpUiHostContext } from '@modelcontextprotocol/ext-apps';
 import type { Dispatch, SetStateAction } from 'react';
-import type { OpenAISetGlobalsEvent, OpenAIToolInput, OpenAIWidgetRuntime, OpenAIWidgetState, UploadFileResult } from '../openai.d';
+import type {
+  OpenAISetGlobalsEvent,
+  OpenAIToolInput,
+  OpenAIWidgetRuntime,
+  OpenAIWidgetState,
+  UploadFileResult,
+} from '../openai.d';
 import type { DisplayMode, WidgetProps } from '../widget-props';
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useDisplayMode, useSafeArea } from './useOpenAiGlobal';
@@ -46,26 +52,36 @@ interface ChatGptToolResult extends CallToolResultWithMeta {
 }
 
 function isSearchData(value: unknown): value is { query: string; items: unknown[] } {
-  return !!value && typeof value === 'object'
-    && 'query' in value && typeof value.query === 'string'
-    && 'items' in value && Array.isArray(value.items);
+  return (
+    !!value &&
+    typeof value === 'object' &&
+    'query' in value &&
+    typeof value.query === 'string' &&
+    'items' in value &&
+    Array.isArray(value.items)
+  );
 }
 
-export function extractToolStructuredContent<TData>(result: unknown, activeQuery?: string | null): TData | null {
-  if (!result || typeof result !== 'object')
-    return null;
+export function extractToolStructuredContent<TData>(
+  result: unknown,
+  activeQuery?: string | null,
+): TData | null {
+  if (!result || typeof result !== 'object') return null;
 
-  const matchesQuery = (data: unknown) => isSearchData(data) && (activeQuery == null || data.query === activeQuery);
+  const matchesQuery = (data: unknown) =>
+    isSearchData(data) && (activeQuery == null || data.query === activeQuery);
   const { mcp_tool_result, call_tool_result } = result as ChatGptToolResult;
   const envelopes = [mcp_tool_result, call_tool_result, result as CallToolResultWithMeta];
   for (const envelope of envelopes) {
-    const data = [envelope?._meta?.structuredContent, envelope?.meta?.structuredContent, envelope?.structuredContent]
-      .find(matchesQuery);
-    if (data)
-      return data as TData;
+    const data = [
+      envelope?._meta?.structuredContent,
+      envelope?.meta?.structuredContent,
+      envelope?.structuredContent,
+    ].find(matchesQuery);
+    if (data) return data as TData;
   }
 
-  return matchesQuery(result) ? result as TData : null;
+  return matchesQuery(result) ? (result as TData) : null;
 }
 
 type SearchGlobals = Pick<OpenAIWidgetRuntime, 'toolInput' | 'toolResponseMetadata' | 'toolOutput'>;
@@ -79,7 +95,8 @@ interface SearchSnapshot {
 const EMPTY_SEARCH: SearchSnapshot = {};
 
 function readSearchGlobals(): SearchGlobals {
-  const { toolInput, toolResponseMetadata, toolOutput } = typeof window === 'undefined' ? {} : window.openai ?? {};
+  const { toolInput, toolResponseMetadata, toolOutput } =
+    typeof window === 'undefined' ? {} : (window.openai ?? {});
   return { toolInput, toolResponseMetadata, toolOutput };
 }
 
@@ -97,21 +114,21 @@ function createSearchStore() {
 
   function update(updates: SearchGlobals): boolean {
     const toolInput = 'toolInput' in updates ? updates.toolInput : globals.toolInput;
-    const toolResponseMetadata = 'toolResponseMetadata' in updates ? updates.toolResponseMetadata : globals.toolResponseMetadata;
+    const toolResponseMetadata =
+      'toolResponseMetadata' in updates
+        ? updates.toolResponseMetadata
+        : globals.toolResponseMetadata;
     const toolOutput = 'toolOutput' in updates ? updates.toolOutput : globals.toolOutput;
     const inputChanged = toolInput !== globals.toolInput;
     const metadataChanged = toolResponseMetadata !== globals.toolResponseMetadata;
     const outputChanged = toolOutput !== globals.toolOutput;
-    if (!inputChanged && !metadataChanged && !outputChanged)
-      return false;
+    if (!inputChanged && !metadataChanged && !outputChanged) return false;
 
     const query = searchQuery(toolInput);
     const previousQuery = searchQuery(globals.toolInput);
     function selectResult(previous: unknown, received: unknown, changed: boolean) {
-      if (changed)
-        return received;
-      if (!inputChanged)
-        return previous;
+      if (changed) return received;
+      if (!inputChanged) return previous;
       // A result for a different query can arrive before the input that identifies it.
       if (query !== undefined && query !== previousQuery)
         return extractToolStructuredContent(previous, query);
@@ -134,13 +151,11 @@ function createSearchStore() {
       // Apply each host event in order, even when React batches the resulting renders.
       function onGlobals(event: OpenAISetGlobalsEvent) {
         const updates = event.detail?.globals;
-        if (updates && update(updates))
-          onChange();
+        if (updates && update(updates)) onChange();
       }
 
       window.addEventListener('openai:set_globals', onGlobals, { passive: true });
-      if (update(readSearchGlobals()))
-        onChange();
+      if (update(readSearchGlobals())) onChange();
       return () => window.removeEventListener('openai:set_globals', onGlobals);
     },
   };
@@ -148,10 +163,15 @@ function createSearchStore() {
 
 export function useChatGptSearchData<TData>() {
   const [store] = useState(createSearchStore);
-  const { toolInput, metadata, output } = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getServerSnapshot);
+  const { toolInput, metadata, output } = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getServerSnapshot,
+  );
   const query = searchQuery(toolInput);
-  const data = extractToolStructuredContent<TData>(metadata, query)
-    ?? extractToolStructuredContent<TData>(output, query);
+  const data =
+    extractToolStructuredContent<TData>(metadata, query) ??
+    extractToolStructuredContent<TData>(output, query);
   return { toolInput, query, data };
 }
 
@@ -166,8 +186,7 @@ export function useChatGptBridge<TData extends QueryData = QueryData>({
 
   const hostContext = useMemo<McpUiHostContext | null>(() => {
     const insets = safeArea?.insets;
-    if (!insets)
-      return null;
+    if (!insets) return null;
     return {
       safeAreaInsets: {
         top: insets.top ?? 0,
@@ -179,9 +198,8 @@ export function useChatGptBridge<TData extends QueryData = QueryData>({
   }, [safeArea]);
 
   const hostQuery = toolInputQuery ?? initialData?.query ?? null;
-  const currentData = pagedOutput && hostQuery && pagedOutput.query === hostQuery
-    ? pagedOutput
-    : initialData;
+  const currentData =
+    pagedOutput && hostQuery && pagedOutput.query === hostQuery ? pagedOutput : initialData;
 
   useEffect(() => {
     if (pagedOutput && hostQuery && pagedOutput.query !== hostQuery) {
@@ -199,25 +217,26 @@ export function useChatGptBridge<TData extends QueryData = QueryData>({
         await window.openai.openExternal({ href: url });
       }
       return { isError: false };
-    }
-    catch {
+    } catch {
       return { isError: true };
     }
   }, []);
 
-  const requestDisplayMode = useCallback<NonNullable<WidgetProps['requestDisplayMode']>>(async (mode: DisplayMode) => {
-    if (window.openai?.requestDisplayMode) {
-      await window.openai.requestDisplayMode({ mode });
-      return mode;
-    }
-    return undefined;
-  }, []);
+  const requestDisplayMode = useCallback<NonNullable<WidgetProps['requestDisplayMode']>>(
+    async (mode: DisplayMode) => {
+      if (window.openai?.requestDisplayMode) {
+        await window.openai.requestDisplayMode({ mode });
+        return mode;
+      }
+      return undefined;
+    },
+    [],
+  );
 
   const noopLog = useCallback<WidgetProps['sendLog']>(async () => {}, []);
 
   const callTool = useCallback(async (name: string, args: Record<string, unknown>) => {
-    if (!window.openai?.callTool)
-      return null;
+    if (!window.openai?.callTool) return null;
     return window.openai.callTool(name, args);
   }, []);
 
@@ -226,8 +245,7 @@ export function useChatGptBridge<TData extends QueryData = QueryData>({
   }, []);
 
   const uploadFile = useCallback(async (file: File) => {
-    if (!window.openai?.uploadFile)
-      return null;
+    if (!window.openai?.uploadFile) return null;
     return window.openai.uploadFile(file);
   }, []);
 

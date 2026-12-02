@@ -2,7 +2,7 @@
  * LocalMap - pigeon-maps component with business markers and persistent context pins
  */
 import type { ContextPlace, LocalBusinessItem } from './types';
-import { Map, Marker, Overlay } from 'pigeon-maps';
+import { Marker, Overlay, Map as PigeonMap } from 'pigeon-maps';
 import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 const EMPTY_CONTEXT_PLACES: ContextPlace[] = [];
@@ -13,10 +13,8 @@ const EMPTY_CONTEXT_PLACES: ContextPlace[] = [];
  * Assumes ~600px map width and adds 1 level of padding.
  */
 function fitBoundsToCoords(coords: [number, number][]): { center: [number, number]; zoom: number } {
-  if (coords.length === 0)
-    return { center: [37.7749, -122.4194], zoom: 11 };
-  if (coords.length === 1)
-    return { center: coords[0], zoom: 14 };
+  if (coords.length === 0) return { center: [37.7749, -122.4194], zoom: 11 };
+  if (coords.length === 1) return { center: coords[0], zoom: 14 };
 
   const lats = coords.map(([lat]) => lat);
   const lngs = coords.map(([, lng]) => lng);
@@ -30,8 +28,8 @@ function fitBoundsToCoords(coords: [number, number][]): { center: [number, numbe
   const lngSpan = maxLng - minLng || 0.005;
 
   // Approx map size 600×400 px; use the more constrained axis
-  const zoomLng = Math.log2(600 / 256 * 360 / lngSpan);
-  const zoomLat = Math.log2(400 / 256 * 180 / latSpan);
+  const zoomLng = Math.log2(((600 / 256) * 360) / lngSpan);
+  const zoomLat = Math.log2(((400 / 256) * 180) / latSpan);
   const zoom = Math.min(15, Math.max(1, Math.floor(Math.min(zoomLng, zoomLat)) - 1));
 
   return { center, zoom };
@@ -41,9 +39,7 @@ interface MapState {
   openPopupKey: string | null;
 }
 
-type MapAction
-  = | { type: 'openPopup'; key: string }
-    | { type: 'closePopup' };
+type MapAction = { type: 'openPopup'; key: string } | { type: 'closePopup' };
 
 function mapReducer(_state: MapState, action: MapAction): MapState {
   switch (action.type) {
@@ -62,35 +58,37 @@ interface LocalMapProps {
   contextPlaces?: ContextPlace[];
 }
 
-export function LocalMap({ items, selectedIndex, onSelectIndex, contextPlaces = EMPTY_CONTEXT_PLACES }: LocalMapProps) {
+export function LocalMap({
+  items,
+  selectedIndex,
+  onSelectIndex,
+  contextPlaces = EMPTY_CONTEXT_PLACES,
+}: LocalMapProps) {
   const [{ openPopupKey }, dispatch] = useReducer(mapReducer, { openPopupKey: null });
   const containerRef = useRef<HTMLDivElement>(null);
   const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
 
   const handleContainerRef = useCallback((node: HTMLDivElement | null) => {
     containerRef.current = node;
-    if (!node)
-      return;
+    if (!node) return;
 
     const rect = node.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
-      setDimensions((prev) => {
-        if (prev)
-          return prev;
+      setDimensions(prev => {
+        if (prev) return prev;
         return { width: rect.width, height: rect.height };
       });
     }
   }, []);
 
   useLayoutEffect(() => {
-    if (!containerRef.current)
-      return;
+    if (!containerRef.current) return;
 
-    const resizeObserver = new ResizeObserver((entries) => {
+    const resizeObserver = new ResizeObserver(entries => {
       for (const entry of entries) {
         const { width, height } = entry.contentRect;
         if (width > 0 && height > 0) {
-          setDimensions((prev) => {
+          setDimensions(prev => {
             // Avoid unnecessary re-renders if dimensions are very similar (e.g. 0.Xpx difference)
             if (prev && Math.abs(prev.width - width) < 1 && Math.abs(prev.height - height) < 1) {
               return prev;
@@ -118,12 +116,10 @@ export function LocalMap({ items, selectedIndex, onSelectIndex, contextPlaces = 
   const allCoords = useMemo(() => {
     const coords: [number, number][] = [];
     for (const item of items) {
-      if (item.coordinates)
-        coords.push(item.coordinates);
+      if (item.coordinates) coords.push(item.coordinates);
     }
     for (const p of offPageContextPlaces) {
-      if (p.coordinates)
-        coords.push(p.coordinates);
+      if (p.coordinates) coords.push(p.coordinates);
     }
     return coords;
   }, [items, offPageContextPlaces]);
@@ -145,7 +141,7 @@ export function LocalMap({ items, selectedIndex, onSelectIndex, contextPlaces = 
   return (
     <div className="local-map-container" ref={handleContainerRef}>
       {!!dimensions && (
-        <Map
+        <PigeonMap
           key={coordsKey}
           width={dimensions.width}
           height={dimensions.height}
@@ -155,8 +151,7 @@ export function LocalMap({ items, selectedIndex, onSelectIndex, contextPlaces = 
         >
           {/* Current page items */}
           {items.flatMap((item, index) => {
-            if (!item.coordinates)
-              return [];
+            if (!item.coordinates) return [];
             const [lat, lng] = item.coordinates;
             const isSelected = selectedIndex === index;
             const inContext = isInContext(item.name, item.address);
@@ -171,42 +166,38 @@ export function LocalMap({ items, selectedIndex, onSelectIndex, contextPlaces = 
                   dispatch({ type: 'openPopup', key: popupKey });
                 }}
               >
-                <div className={[
-                  'local-map-marker',
-                  isSelected ? 'local-map-marker--selected' : '',
-                  inContext ? 'local-map-marker--context' : '',
-                ].filter(Boolean).join(' ')}
+                <div
+                  className={[
+                    'local-map-marker',
+                    isSelected ? 'local-map-marker--selected' : '',
+                    inContext ? 'local-map-marker--context' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ')}
                 >
                   <div className="local-map-marker-inner">{index + 1}</div>
                 </div>
               </Marker>
             );
 
-            const overlay = openPopupKey === popupKey
-              ? (
-                  <Overlay key={`overlay-${popupKey}`} anchor={[lat, lng]} offset={[0, 0]}>
-                    <div className="local-map-popup local-map-popup--overlay">
-                      <strong>{item.name}</strong>
-                      {item.rating && (
-                        <div>
-                          ★
-                          {item.rating.toFixed(1)}
-                        </div>
-                      )}
-                      <div>{item.address}</div>
-                      {inContext && <div className="local-map-popup-context">✓ In context</div>}
-                    </div>
-                  </Overlay>
-                )
-              : null;
+            const overlay =
+              openPopupKey === popupKey ? (
+                <Overlay key={`overlay-${popupKey}`} anchor={[lat, lng]} offset={[0, 0]}>
+                  <div className="local-map-popup local-map-popup--overlay">
+                    <strong>{item.name}</strong>
+                    {item.rating && <div>★{item.rating.toFixed(1)}</div>}
+                    <div>{item.address}</div>
+                    {inContext && <div className="local-map-popup-context">✓ In context</div>}
+                  </div>
+                </Overlay>
+              ) : null;
 
             return [marker, overlay];
           })}
 
           {/* Context places NOT on the current page */}
-          {offPageContextPlaces.flatMap((place) => {
-            if (!place.coordinates)
-              return [];
+          {offPageContextPlaces.flatMap(place => {
+            if (!place.coordinates) return [];
             const [lat, lng] = place.coordinates;
             const popupKey = `context-${place.name}-${place.address}`;
 
@@ -222,27 +213,21 @@ export function LocalMap({ items, selectedIndex, onSelectIndex, contextPlaces = 
               </Marker>
             );
 
-            const overlay = openPopupKey === popupKey
-              ? (
-                  <Overlay key={`overlay-${popupKey}`} anchor={[lat, lng]} offset={[0, 0]}>
-                    <div className="local-map-popup local-map-popup--overlay">
-                      <strong>{place.name}</strong>
-                      {place.rating && (
-                        <div>
-                          ★
-                          {place.rating.toFixed(1)}
-                        </div>
-                      )}
-                      <div>{place.address}</div>
-                      <div className="local-map-popup-context">✓ In context</div>
-                    </div>
-                  </Overlay>
-                )
-              : null;
+            const overlay =
+              openPopupKey === popupKey ? (
+                <Overlay key={`overlay-${popupKey}`} anchor={[lat, lng]} offset={[0, 0]}>
+                  <div className="local-map-popup local-map-popup--overlay">
+                    <strong>{place.name}</strong>
+                    {place.rating && <div>★{place.rating.toFixed(1)}</div>}
+                    <div>{place.address}</div>
+                    <div className="local-map-popup-context">✓ In context</div>
+                  </div>
+                </Overlay>
+              ) : null;
 
             return [marker, overlay];
           })}
-        </Map>
+        </PigeonMap>
       )}
     </div>
   );

@@ -15,7 +15,7 @@
 }
 
 /* Fullscreen mode - fill available space */
-.image-app[data-display-mode='fullscreen'] .image-grid {
+.image-app[data-display-mode="fullscreen"] .image-grid {
   max-height: none;
 }
 
@@ -43,11 +43,11 @@
   box-shadow: var(--shadow-200);
 }
 
-html[data-theme='dark'] .image-thumbnail {
+html[data-theme="dark"] .image-thumbnail {
   box-shadow: var(--card-shadow);
 }
 
-html[data-theme='dark'] .image-thumbnail:hover {
+html[data-theme="dark"] .image-thumbnail:hover {
   box-shadow: var(--card-shadow-hover);
 }
 

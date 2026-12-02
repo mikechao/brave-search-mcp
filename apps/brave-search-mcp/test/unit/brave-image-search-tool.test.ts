@@ -4,7 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
 import { BraveImageSearchTool } from '../../src/tools/BraveImageSearchTool.js';
 import { createMockBraveSearch } from '../mocks/index.js';
-import { getFirstTextContent, getMetaStructuredContent, getStructuredContent } from './tool-result-helpers.js';
+import {
+  getFirstTextContent,
+  getMetaStructuredContent,
+  getStructuredContent,
+} from './tool-result-helpers.js';
 
 function createLogStub() {
   return vi.fn();
@@ -14,11 +18,7 @@ describe('braveImageSearchTool', () => {
   it('calls brave image search with strict safe search and returns structured results', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
-    const tool = new BraveImageSearchTool(
-      log,
-      mockBraveSearch as unknown as BraveSearch,
-      false,
-    );
+    const tool = new BraveImageSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
 
     mockBraveSearch.imageSearch.mockResolvedValue({
       type: 'images',
@@ -64,29 +64,24 @@ describe('braveImageSearchTool', () => {
     expect(getStructuredContent(result)).toMatchObject({
       query: 'cats',
       count: 1,
-      items: [{
-        title: 'Cat One',
-        pageUrl: 'https://example.com/cat-1',
-        imageUrl: 'https://imgs.search.brave.com/cat-1.jpg',
-        confidence: 'high',
-        width: 640,
-        height: 480,
-      }],
+      items: [
+        {
+          title: 'Cat One',
+          pageUrl: 'https://example.com/cat-1',
+          imageUrl: 'https://imgs.search.brave.com/cat-1.jpg',
+          confidence: 'high',
+          width: 640,
+          height: 480,
+        },
+      ],
     });
-    expect(log).toHaveBeenCalledWith(
-      'Searching for images of "cats" with count 5',
-      'debug',
-    );
+    expect(log).toHaveBeenCalledWith('Searching for images of "cats" with count 5', 'debug');
   });
 
   it('returns no-results text and structured content in UI mode', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
-    const tool = new BraveImageSearchTool(
-      log,
-      mockBraveSearch as unknown as BraveSearch,
-      true,
-    );
+    const tool = new BraveImageSearchTool(log, mockBraveSearch as unknown as BraveSearch, true);
 
     mockBraveSearch.imageSearch.mockResolvedValue({
       type: 'images',
@@ -108,11 +103,7 @@ describe('braveImageSearchTool', () => {
   it('skips image results without thumbnail src and reports filtered count in UI mode', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
-    const tool = new BraveImageSearchTool(
-      log,
-      mockBraveSearch as unknown as BraveSearch,
-      true,
-    );
+    const tool = new BraveImageSearchTool(log, mockBraveSearch as unknown as BraveSearch, true);
 
     mockBraveSearch.imageSearch.mockResolvedValue({
       type: 'images',
@@ -175,7 +166,9 @@ describe('braveImageSearchTool', () => {
 
     const text = getFirstTextContent(result);
     expect(text).toContain('Found 1 image results for "landscape".');
-    expect(text).toContain('IMPORTANT: You CANNOT see the image titles, sources, URLs, metadata, or pixel contents.');
+    expect(text).toContain(
+      'IMPORTANT: You CANNOT see the image titles, sources, URLs, metadata, or pixel contents.',
+    );
     const structured = getMetaStructuredContent(result);
     expect(structured).toEqual({
       query: 'landscape',
@@ -197,11 +190,7 @@ describe('braveImageSearchTool', () => {
   it('returns isError response when execute catches an error (non-UI)', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
-    const tool = new BraveImageSearchTool(
-      log,
-      mockBraveSearch as unknown as BraveSearch,
-      false,
-    );
+    const tool = new BraveImageSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
     mockBraveSearch.imageSearch.mockRejectedValue(new Error('network down'));
 
     const result = await tool.execute({ query: 'failure', count: 2 });
@@ -216,11 +205,7 @@ describe('braveImageSearchTool', () => {
   it('returns structured error response when execute catches an error in UI mode', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
-    const tool = new BraveImageSearchTool(
-      log,
-      mockBraveSearch as unknown as BraveSearch,
-      true,
-    );
+    const tool = new BraveImageSearchTool(log, mockBraveSearch as unknown as BraveSearch, true);
     mockBraveSearch.imageSearch.mockRejectedValue(new Error('timeout'));
 
     const result = await tool.execute({ query: 'failure', count: 2 });
@@ -241,11 +226,7 @@ describe('braveImageSearchTool', () => {
 
   it('validates count schema max matches description', () => {
     const log = createLogStub();
-    const tool = new BraveImageSearchTool(
-      log,
-      null as unknown as BraveSearch,
-      false,
-    );
+    const tool = new BraveImageSearchTool(log, null as unknown as BraveSearch, false);
 
     const shouldSucceed = tool.inputSchema.safeParse({ query: 'test', count: 50 });
 

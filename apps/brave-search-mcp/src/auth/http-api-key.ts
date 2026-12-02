@@ -5,13 +5,16 @@ import { InvalidBearerTokenError, NON_EXPIRING_AUTH_DEADLINE } from './bearer-to
 
 export function validateHttpApiKey(apiKey: string): void {
   if (!apiKey || /[\s,]/.test(apiKey))
-    throw new Error('HTTP auth startup error: auth.httpApiKey (BRAVE_MCP_HTTP_API_KEY) must be non-empty and must not contain whitespace or commas');
+    throw new Error(
+      'HTTP auth startup error: auth.httpApiKey (BRAVE_MCP_HTTP_API_KEY) must be non-empty and must not contain whitespace or commas',
+    );
 
   try {
     validateHeaderValue('Authorization', apiKey);
-  }
-  catch {
-    throw new Error('HTTP auth startup error: auth.httpApiKey (BRAVE_MCP_HTTP_API_KEY) contains characters that cannot be sent in an HTTP header');
+  } catch {
+    throw new Error(
+      'HTTP auth startup error: auth.httpApiKey (BRAVE_MCP_HTTP_API_KEY) contains characters that cannot be sent in an HTTP header',
+    );
   }
 }
 

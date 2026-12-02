@@ -19,9 +19,23 @@ import {
 } from './tool-helpers.js';
 
 const localSearchInputSchema = z.object({
-  query: z.string().describe('Local search query (e.g. \'pizza near Central Park\')'),
-  count: z.number().min(1).max(20).default(10).optional().describe('The number of results to return, minimum 1, maximum 20'),
-  offset: z.number().min(0).max(9).default(0).optional().describe('The zero-based offset for pagination, indicating the index of the first result to return. Maximum value is 9.'),
+  query: z.string().describe("Local search query (e.g. 'pizza near Central Park')"),
+  count: z
+    .number()
+    .min(1)
+    .max(20)
+    .default(10)
+    .optional()
+    .describe('The number of results to return, minimum 1, maximum 20'),
+  offset: z
+    .number()
+    .min(0)
+    .max(9)
+    .default(0)
+    .optional()
+    .describe(
+      'The zero-based offset for pagination, indicating the index of the first result to return. Maximum value is 9.',
+    ),
   justification: justificationInputSchema,
 });
 
@@ -52,14 +66,15 @@ export type BraveLocalSearchInput = z.infer<typeof localSearchInputSchema>;
 
 export class BraveLocalSearchTool {
   public readonly name = TOOL_NAMES.local;
-  public readonly description = 'Searches for local businesses and places using Brave\'s Local Search API. '
-    + 'Best for queries related to physical locations, businesses, restaurants, services, etc. '
-    + 'Returns detailed information including:\n'
-    + '- Business names and addresses\n'
-    + '- Ratings and review counts\n'
-    + '- Phone numbers and opening hours\n'
-    + 'Use this when the query implies \'near me\' or mentions specific locations. '
-    + 'Automatically falls back to web search on the first page if no local results are found.';
+  public readonly description =
+    "Searches for local businesses and places using Brave's Local Search API. " +
+    'Best for queries related to physical locations, businesses, restaurants, services, etc. ' +
+    'Returns detailed information including:\n' +
+    '- Business names and addresses\n' +
+    '- Ratings and review counts\n' +
+    '- Phone numbers and opening hours\n' +
+    "Use this when the query implies 'near me' or mentions specific locations. " +
+    'Automatically falls back to web search on the first page if no local results are found.';
 
   public readonly inputSchema = localSearchInputSchema;
   public readonly outputSchema = localSearchOutputSchema;
@@ -116,20 +131,21 @@ export class BraveLocalSearchTool {
       input,
       outputSchema: this.isUI ? undefined : this.outputSchema,
       executeCore: value => this.executeCore(value),
-      buildErrorResult: (value, error) => buildToolErrorResult(
-        this.name,
-        error,
-        this.isUI
-          ? buildPagedStructuredContent({
-              query: value.query,
-              count: value.count ?? 10,
-              offset: value.offset ?? 0,
-              items: [],
-              moreResultsAvailable: false,
-              extra: { error: getErrorMessage(error) },
-            })
-          : undefined,
-      ),
+      buildErrorResult: (value, error) =>
+        buildToolErrorResult(
+          this.name,
+          error,
+          this.isUI
+            ? buildPagedStructuredContent({
+                query: value.query,
+                count: value.count ?? 10,
+                offset: value.offset ?? 0,
+                items: [],
+                moreResultsAvailable: false,
+                extra: { error: getErrorMessage(error) },
+              })
+            : undefined,
+        ),
       interceptors: this.interceptors,
     });
   }
@@ -151,17 +167,19 @@ export class BraveLocalSearchTool {
 
     // Only the initial page falls back to web search when no local ids are available.
     if (ids.length === 0 && requestedOffset === 0) {
-      this.logMessage(`No location results found for "${query}" falling back to web search. Make sure your API Plan is at least "Pro"`);
+      this.logMessage(
+        `No location results found for "${query}" falling back to web search. Make sure your API Plan is at least "Pro"`,
+      );
       const webResult = await this.executeWebFallback({ query, count, offset: 0, justification });
 
-      if (webResult.isError && !this.isUI)
-        return webResult;
+      if (webResult.isError && !this.isUI) return webResult;
 
-      const webPayload = this.isUI ? webResult._meta?.structuredContent : webResult.structuredContent;
+      const webPayload = this.isUI
+        ? webResult._meta?.structuredContent
+        : webResult.structuredContent;
       const parsedWebResult = webSearchOutputSchema.safeParse(webPayload);
       if (!parsedWebResult.success) {
-        if (!this.isUI)
-          throw parsedWebResult.error;
+        if (!this.isUI) throw parsedWebResult.error;
         if (webPayload !== undefined) {
           this.logMessage(
             `Invalid web fallback structured content for "${query}": ${parsedWebResult.error.message}`,
@@ -215,25 +233,27 @@ export class BraveLocalSearchTool {
       );
     }
 
-    this.logMessage(`Using ${ids.length} location IDs for "${query}" (offset: ${requestedOffset})`, 'debug');
+    this.logMessage(
+      `Using ${ids.length} location IDs for "${query}" (offset: ${requestedOffset})`,
+      'debug',
+    );
 
     const localPoiSearchApiResponse = await this.braveSearch.localPoiSearch(ids);
-    const poiResults = (localPoiSearchApiResponse.results || []).map((result, index) => {
-      if (!result)
-        return null;
-      const id = ids[index];
-      if (id && !(result as any).id)
-        (result as any).id = id;
-      return result;
-    }).filter(Boolean);
+    const poiResults = (localPoiSearchApiResponse.results || [])
+      .map((result, index) => {
+        if (!result) return null;
+        const id = ids[index];
+        if (id && !(result as any).id) (result as any).id = id;
+        return result;
+      })
+      .filter(Boolean);
     localPoiSearchApiResponse.results = poiResults as typeof localPoiSearchApiResponse.results;
 
     let descriptions: LocalDescriptionsSearchApiResponse['results'] = [];
     try {
       const response = await this.braveSearch.localDescriptionsSearch(ids);
       descriptions = response.results ?? [];
-    }
-    catch (error) {
+    } catch (error) {
       this.logMessage(`${error}`, 'error');
     }
 
@@ -255,9 +275,11 @@ export class BraveLocalSearchTool {
 
     for (const poi of localPoiSearchApiResponse.results || []) {
       const desc = descriptions.find(d => d.id === poi.id);
-      const coordinates = localBusinessSchema.shape.coordinates.safeParse(poi.coordinates ?? undefined).data;
+      const coordinates = localBusinessSchema.shape.coordinates.safeParse(
+        poi.coordinates ?? undefined,
+      ).data;
       const todayHours = poi.opening_hours?.current_day
-        ?.map((slot) => {
+        ?.map(slot => {
           const times = `${slot.opens} - ${slot.closes}`;
           const dayName = slot.full_name || slot.abbr_name;
           return !this.isUI && dayName ? `${dayName}: ${times}` : times;
@@ -266,10 +288,9 @@ export class BraveLocalSearchTool {
 
       // Format weekly hours
       const weeklyHours = poi.opening_hours?.days
-        ?.map((daySlot) => {
+        ?.map(daySlot => {
           const firstSlot = daySlot[0];
-          if (!firstSlot)
-            return null;
+          if (!firstSlot) return null;
 
           const { full_name: fullName, abbr_name: abbreviation } = firstSlot;
           const dayName = this.isUI ? abbreviation || fullName : fullName || abbreviation;
@@ -298,15 +319,16 @@ export class BraveLocalSearchTool {
 
     let widgetText: string | undefined;
     if (this.isUI) {
-      widgetText = localItems.length === 0
-        ? `No local results found for "${query}"`
-        : `Found ${localItems.length} local places for "${query}". `
-          + 'IMPORTANT: You CANNOT see the business names, addresses, or details. '
-          + 'The user sees a widget with places displayed on a map, but you have NO information about them. '
-          + 'Do NOT claim to see or describe any of the businesses. '
-          + 'Simply tell the user the places are displayed in the widget and wait for them to share details. '
-          + 'Tell the user to click the + icon on any place to add it to the conversation, '
-          + 'then you will be able to see and discuss that place.';
+      widgetText =
+        localItems.length === 0
+          ? `No local results found for "${query}"`
+          : `Found ${localItems.length} local places for "${query}". ` +
+            'IMPORTANT: You CANNOT see the business names, addresses, or details. ' +
+            'The user sees a widget with places displayed on a map, but you have NO information about them. ' +
+            'Do NOT claim to see or describe any of the businesses. ' +
+            'Simply tell the user the places are displayed in the widget and wait for them to share details. ' +
+            'Tell the user to click the + icon on any place to add it to the conversation, ' +
+            'then you will be able to see and discuss that place.';
     }
 
     return buildSearchToolResult(

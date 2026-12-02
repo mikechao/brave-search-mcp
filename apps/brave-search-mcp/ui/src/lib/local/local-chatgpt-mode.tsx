@@ -7,7 +7,11 @@ import type { ContextPlace, LocalSearchData } from './types';
 import { useCallback, useState } from 'react';
 import { TOOL_NAMES } from '#tool-catalog';
 import { useOpenAiAppTheme } from '../../hooks/useAppTheme';
-import { extractToolStructuredContent, useChatGptBridge, useChatGptSearchData } from '../../hooks/useChatGptBridge';
+import {
+  extractToolStructuredContent,
+  useChatGptBridge,
+  useChatGptSearchData,
+} from '../../hooks/useChatGptBridge';
 import LocalSearchApp from './LocalSearchApp';
 
 /**
@@ -40,50 +44,53 @@ export default function LocalChatGPTMode() {
   });
 
   // Pagination handler - calls the local search tool with new offset
-  const handleLoadPage = useCallback(async (offset: number) => {
-    if (!currentData)
-      return;
+  const handleLoadPage = useCallback(
+    async (offset: number) => {
+      if (!currentData) return;
 
-    setIsLoading(true);
-    try {
-      const result = await callTool(TOOL_NAMES.local, {
-        query: currentData.query,
-        count: currentData.pageSize ?? currentData.count ?? 10,
-        offset,
-        ...(typeof justification === 'string' ? { justification } : {}),
-      });
-      const newData = extractToolStructuredContent<LocalSearchData>(result);
+      setIsLoading(true);
+      try {
+        const result = await callTool(TOOL_NAMES.local, {
+          query: currentData.query,
+          count: currentData.pageSize ?? currentData.count ?? 10,
+          offset,
+          ...(typeof justification === 'string' ? { justification } : {}),
+        });
+        const newData = extractToolStructuredContent<LocalSearchData>(result);
 
-      if (newData) {
-        setPagedOutput(newData);
+        if (newData) {
+          setPagedOutput(newData);
+        }
+      } catch (err) {
+        console.error('Failed to load page:', err);
+      } finally {
+        setIsLoading(false);
       }
-    }
-    catch (err) {
-      console.error('Failed to load page:', err);
-    }
-    finally {
-      setIsLoading(false);
-    }
-  }, [callTool, currentData, justification, setIsLoading, setPagedOutput]);
+    },
+    [callTool, currentData, justification, setIsLoading, setPagedOutput],
+  );
 
   // Context selection handler - updates widgetState for model access
-  const handleContextChange = useCallback((places: ContextPlace[]) => {
-    setContextPlaces(places);
+  const handleContextChange = useCallback(
+    (places: ContextPlace[]) => {
+      setContextPlaces(places);
 
-    // Expose selected places to the model via widgetState
-    setWidgetState({
-      modelContent: {
-        selectedPlaces: places.map((p, idx) => ({
-          index: idx + 1,
-          name: p.name,
-          address: p.address,
-          phone: p.phone,
-          rating: p.rating,
-        })),
-        count: places.length,
-      },
-    });
-  }, [setWidgetState]);
+      // Expose selected places to the model via widgetState
+      setWidgetState({
+        modelContent: {
+          selectedPlaces: places.map((p, idx) => ({
+            index: idx + 1,
+            name: p.name,
+            address: p.address,
+            phone: p.phone,
+            rating: p.rating,
+          })),
+          count: places.length,
+        },
+      });
+    },
+    [setWidgetState],
+  );
 
   // Derive initial loading state: tool invoked (has input) but no result yet
   const hasData = Boolean(currentData);

@@ -1,5 +1,5 @@
-import type { Client } from '@modelcontextprotocol/client';
 import type { Buffer } from 'node:buffer';
+import type { Client } from '@modelcontextprotocol/client';
 import { createHash } from 'node:crypto';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -43,8 +43,7 @@ describe('brave search mcp server integration (mocked)', () => {
 
       expect(toolNames).toEqual(expect.arrayContaining(expectedToolNames));
       expect(tools.tools).toHaveLength(expectedToolNames.length);
-      for (const tool of tools.tools)
-        expect(tool.outputSchema).toMatchObject({ type: 'object' });
+      for (const tool of tools.tools) expect(tool.outputSchema).toMatchObject({ type: 'object' });
     });
   });
 
@@ -67,15 +66,25 @@ describe('brave search mcp server integration (mocked)', () => {
     try {
       const firstQuery = 'test';
       const secondQuery = 'test 2';
-      const first = await guardedClient.callTool({ name: TOOL_NAMES.web, arguments: { query: firstQuery } });
+      const first = await guardedClient.callTool({
+        name: TOOL_NAMES.web,
+        arguments: { query: firstQuery },
+      });
       expect(first.isError).toBeFalsy();
-      const second = await guardedClient.callTool({ name: TOOL_NAMES.web, arguments: { query: secondQuery } });
+      const second = await guardedClient.callTool({
+        name: TOOL_NAMES.web,
+        arguments: { query: secondQuery },
+      });
       expect(second.isError).toBe(true);
       expect(second.content[0]).toMatchObject({
         type: 'text',
         text: expect.stringMatching(/\[POLICY:DENIED\].*Request limit of 1 exceeded/s),
       });
-      const auditLines = () => stderr.split('\n').slice(0, -1).filter(line => line.startsWith('{'));
+      const auditLines = () =>
+        stderr
+          .split('\n')
+          .slice(0, -1)
+          .filter(line => line.startsWith('{'));
       await expect.poll(auditLines).toHaveLength(2);
       const events = auditLines().map(line => JSON.parse(line));
       for (const event of events) {
@@ -87,39 +96,49 @@ describe('brave search mcp server integration (mocked)', () => {
         });
       }
       expect(events[0].requestId).not.toEqual(events[1].requestId);
-      expect(events).toEqual(expect.arrayContaining([
-        expect.objectContaining({
-          queryHash: createHash('sha256').update(firstQuery).digest('hex'),
-          outcome: 'success',
-        }),
-        expect.objectContaining({
-          queryHash: createHash('sha256').update(secondQuery).digest('hex'),
-          outcome: 'denied',
-          denyCode: 'RATE_LIMITED',
-        }),
-      ]));
-    }
-    finally {
+      expect(events).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            queryHash: createHash('sha256').update(firstQuery).digest('hex'),
+            outcome: 'success',
+          }),
+          expect.objectContaining({
+            queryHash: createHash('sha256').update(secondQuery).digest('hex'),
+            outcome: 'denied',
+            denyCode: 'RATE_LIMITED',
+          }),
+        ]),
+      );
+    } finally {
       await guardedClient.close();
     }
   }, 30_000);
 
-  it.each(['', '1oops'])('allows two stdio calls with BRAVE_MCP_REQUEST_LIMIT="%s"', async (requestLimit) => {
-    const unguardedClient = await connectStdio({
-      command: 'node',
-      args: ['.test-build/test-server.js'],
-      env: { BRAVE_MCP_REQUEST_LIMIT: requestLimit },
-    });
-    try {
-      const first = await unguardedClient.callTool({ name: TOOL_NAMES.web, arguments: { query: 'test' } });
-      const second = await unguardedClient.callTool({ name: TOOL_NAMES.web, arguments: { query: 'test 2' } });
-      expect(first.isError).toBeFalsy();
-      expect(second.isError).toBeFalsy();
-    }
-    finally {
-      await unguardedClient.close();
-    }
-  }, 30_000);
+  it.each(['', '1oops'])(
+    'allows two stdio calls with BRAVE_MCP_REQUEST_LIMIT="%s"',
+    async requestLimit => {
+      const unguardedClient = await connectStdio({
+        command: 'node',
+        args: ['.test-build/test-server.js'],
+        env: { BRAVE_MCP_REQUEST_LIMIT: requestLimit },
+      });
+      try {
+        const first = await unguardedClient.callTool({
+          name: TOOL_NAMES.web,
+          arguments: { query: 'test' },
+        });
+        const second = await unguardedClient.callTool({
+          name: TOOL_NAMES.web,
+          arguments: { query: 'test 2' },
+        });
+        expect(first.isError).toBeFalsy();
+        expect(second.isError).toBeFalsy();
+      } finally {
+        await unguardedClient.close();
+      }
+    },
+    30_000,
+  );
 
   describe('tool execution with mocks', () => {
     it.each([
@@ -127,28 +146,43 @@ describe('brave search mcp server integration (mocked)', () => {
       { name: TOOL_NAMES.image, field: 'items', expectedItem: { title: 'Test Image 1' } },
       { name: TOOL_NAMES.news, field: 'items', expectedItem: { title: 'Test News Article' } },
       { name: TOOL_NAMES.video, field: 'items', expectedItem: { title: 'Test Video' } },
-      { name: TOOL_NAMES.local, field: 'webFallbackItems', expectedItem: { title: 'Test Result 1' } },
+      {
+        name: TOOL_NAMES.local,
+        field: 'webFallbackItems',
+        expectedItem: { title: 'Test Result 1' },
+      },
       {
         name: TOOL_NAMES.llmContext,
         field: 'items',
-        expectedItem: { title: 'Test Context', snippets: [{ details: [true, null] }, 'A test snippet.'] },
+        expectedItem: {
+          title: 'Test Context',
+          snippets: [{ details: [true, null] }, 'A test snippet.'],
+        },
       },
-    ])('$name returns schema-validated structured results', async ({ name, field, expectedItem }) => {
-      const args = name === TOOL_NAMES.llmContext
-        ? { query: 'test query', responseMode: 'full' }
-        : { query: 'test query', count: 3 };
-      const result = await client.callTool({ name, arguments: args });
+    ])(
+      '$name returns schema-validated structured results',
+      async ({ name, field, expectedItem }) => {
+        const args =
+          name === TOOL_NAMES.llmContext
+            ? { query: 'test query', responseMode: 'full' }
+            : { query: 'test query', count: 3 };
+        const result = await client.callTool({ name, arguments: args });
 
-      expect(getStructuredContent(result)).toMatchObject({
-        [field]: expect.arrayContaining([expect.objectContaining(expectedItem)]),
-      });
-    }, 30000);
+        expect(getStructuredContent(result)).toMatchObject({
+          [field]: expect.arrayContaining([expect.objectContaining(expectedItem)]),
+        });
+      },
+      30000,
+    );
 
     it('denies requests without justification when enforcement is enabled', async () => {
-      const result = await enforcedClient.callTool({ name: TOOL_NAMES.web, arguments: {
-        query: 'test query',
-        count: 3,
-      } });
+      const result = await enforcedClient.callTool({
+        name: TOOL_NAMES.web,
+        arguments: {
+          query: 'test query',
+          count: 3,
+        },
+      });
 
       expect('isError' in result ? result.isError : false).toBe(true);
       if ('content' in result) {
@@ -160,11 +194,14 @@ describe('brave search mcp server integration (mocked)', () => {
     }, 30000);
 
     it('allows equivalent requests when justification is supplied', async () => {
-      const result = await enforcedClient.callTool({ name: TOOL_NAMES.web, arguments: {
-        query: 'test query',
-        count: 3,
-        justification: 'User requested a web search',
-      } });
+      const result = await enforcedClient.callTool({
+        name: TOOL_NAMES.web,
+        arguments: {
+          query: 'test query',
+          count: 3,
+          justification: 'User requested a web search',
+        },
+      });
 
       expect(result).toBeDefined();
       expect('isError' in result ? result.isError : false).not.toBe(true);

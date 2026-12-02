@@ -14,7 +14,7 @@
 }
 
 /* Fullscreen mode - fill available space */
-.news-app[data-display-mode='fullscreen'] .news-list {
+.news-app[data-display-mode="fullscreen"] .news-list {
   max-height: none;
 }
 

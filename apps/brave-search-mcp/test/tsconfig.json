@@ -4,9 +4,7 @@
     "jsx": "react-jsx",
     "rootDir": "..",
     "paths": {
-      "@tool-catalog": [
-        "../src/tool-catalog.ts"
-      ]
+      "@tool-catalog": ["../src/tool-catalog.ts"]
     },
     "types": ["vitest/globals", "node"],
     "noEmit": true

@@ -4,17 +4,21 @@ import type { BraveLocalSearchTool } from './tools/BraveLocalSearchTool.js';
 import type { BraveNewsSearchTool } from './tools/BraveNewsSearchTool.js';
 import type { BraveVideoSearchTool } from './tools/BraveVideoSearchTool.js';
 import type { BraveWebSearchTool } from './tools/BraveWebSearchTool.js';
-import type { OpenAIWidgetCsp, ResourceCsp, UiSearchToolTarget, UiToolSpecConfig } from './ui-config.js';
+import type {
+  OpenAIWidgetCsp,
+  ResourceCsp,
+  UiSearchToolTarget,
+  UiToolSpecConfig,
+} from './ui-config.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-
-import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from '@modelcontextprotocol/ext-apps/server';
-import { withMcpLogger } from './mcp-logging.js';
 import {
-  CHATGPT_MIME_TYPE,
-  OPENAI_WIDGET_DOMAIN,
-
-} from './ui-config.js';
+  RESOURCE_MIME_TYPE,
+  registerAppResource,
+  registerAppTool,
+} from '@modelcontextprotocol/ext-apps/server';
+import { withMcpLogger } from './mcp-logging.js';
+import { CHATGPT_MIME_TYPE, OPENAI_WIDGET_DOMAIN } from './ui-config.js';
 
 interface UiSearchTools {
   image: BraveImageSearchTool;
@@ -69,17 +73,16 @@ function buildResourceMeta({
   csp,
   openaiWidgetCsp,
   openaiWidgetDomain,
-}: Pick<LoadUiBundleOptions, 'csp' | 'openaiWidgetCsp' | 'openaiWidgetDomain'>): Record<string, unknown> | undefined {
+}: Pick<LoadUiBundleOptions, 'csp' | 'openaiWidgetCsp' | 'openaiWidgetDomain'>):
+  | Record<string, unknown>
+  | undefined {
   const meta: Record<string, unknown> = {};
 
-  if (csp)
-    meta.ui = { csp };
+  if (csp) meta.ui = { csp };
 
-  if (openaiWidgetCsp)
-    meta['openai/widgetCSP'] = openaiWidgetCsp;
+  if (openaiWidgetCsp) meta['openai/widgetCSP'] = openaiWidgetCsp;
 
-  if (openaiWidgetDomain)
-    meta['openai/widgetDomain'] = openaiWidgetDomain;
+  if (openaiWidgetDomain) meta['openai/widgetDomain'] = openaiWidgetDomain;
 
   return Object.keys(meta).length > 0 ? meta : undefined;
 }
@@ -114,10 +117,11 @@ async function loadUiBundle({
         },
       ],
     };
-  }
-  catch (error) {
+  } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    await context.mcpReq.log('warning', `UI bundle missing at ${uiPath}: ${message}`).catch(() => {});
+    await context.mcpReq
+      .log('warning', `UI bundle missing at ${uiPath}: ${message}`)
+      .catch(() => {});
     return {
       contents: [
         {
@@ -193,7 +197,7 @@ function buildToolMeta({
   toolMeta: UiToolSpecConfig['toolMeta'];
 }): Record<string, unknown> {
   return {
-    'ui': { resourceUri: mcpAppResourceUri },
+    ui: { resourceUri: mcpAppResourceUri },
     'openai/outputTemplate': chatgptResourceUri,
     'openai/toolInvocation/invoking': toolMeta.invokingText,
     'openai/toolInvocation/invoked': toolMeta.invokedText,
@@ -239,8 +243,7 @@ export function registerUiSearchTools({
   for (const tool of Object.values(tools)) {
     const toolTarget = tool as UiSearchToolTarget;
     const uSpec = toolTarget.uiSpec;
-    if (!uSpec)
-      continue;
+    if (!uSpec) continue;
 
     registerMcpAppResource({
       server,

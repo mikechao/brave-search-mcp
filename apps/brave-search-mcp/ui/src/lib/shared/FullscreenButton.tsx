@@ -14,20 +14,19 @@ export function FullscreenButton({ onRequestFullscreen, displayMode }: Fullscree
 
   return (
     <button
+      type="button"
       className="fullscreen-btn"
       onClick={onRequestFullscreen}
       title={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
       aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
     >
-      {isFullscreen
-        ? (
-          // Collapse icon
-            <CollapseLarge width={16} height={16} />
-          )
-        : (
-          // Expand icon
-            <ExpandLarge width={16} height={16} />
-          )}
+      {isFullscreen ? (
+        // Collapse icon
+        <CollapseLarge width={16} height={16} />
+      ) : (
+        // Expand icon
+        <ExpandLarge width={16} height={16} />
+      )}
     </button>
   );
 }

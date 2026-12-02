@@ -6,16 +6,21 @@ import process from 'node:process';
 import { parseArgs } from 'node:util';
 import { validateHttpAuthConfig, warnIgnoredHttpAuthEnv } from './auth/startup-validation.js';
 import { resolveRuntimeConfig, validateTransportGuardrailConfig } from './config-loader.js';
-import { startServer } from './server-utils.js';
 import { BraveMcpServer } from './server.js';
+import { startServer } from './server-utils.js';
 
-function createServerFactory(apiKey: string, isUI: boolean, featureConfig: FeatureConfig): () => McpServer {
+function createServerFactory(
+  apiKey: string,
+  isUI: boolean,
+  featureConfig: FeatureConfig,
+): () => McpServer {
   return () => {
     try {
       return new BraveMcpServer(apiKey, isUI, undefined, featureConfig).serverInstance;
-    }
-    catch (error) {
-      console.error(`Error: Failed to start server: ${error instanceof Error ? error.message : String(error)}`);
+    } catch (error) {
+      console.error(
+        `Error: Failed to start server: ${error instanceof Error ? error.message : String(error)}`,
+      );
       process.exit(1);
       return undefined as never;
     }
@@ -23,7 +28,9 @@ function createServerFactory(apiKey: string, isUI: boolean, featureConfig: Featu
 }
 
 async function main(): Promise<void> {
-  const { values: { http: isHttp, ui: isUI } } = parseArgs({
+  const {
+    values: { http: isHttp, ui: isUI },
+  } = parseArgs({
     args: process.argv.slice(2),
     allowPositionals: true,
     options: {
@@ -42,23 +49,17 @@ async function main(): Promise<void> {
     return;
   }
 
-  if (isHttp)
-    validateHttpAuthConfig(featureConfig.auth, message => console.warn(message));
-  else
-    warnIgnoredHttpAuthEnv(process.env, message => console.warn(message));
+  if (isHttp) validateHttpAuthConfig(featureConfig.auth, message => console.warn(message));
+  else warnIgnoredHttpAuthEnv(process.env, message => console.warn(message));
   validateTransportGuardrailConfig(featureConfig.guardrail, isHttp);
 
-  await startServer(
-    createServerFactory(braveApiKey, isUI, featureConfig),
-    isHttp,
-    {
-      ...featureConfig.server,
-      auth: featureConfig.auth,
-    },
-  );
+  await startServer(createServerFactory(braveApiKey, isUI, featureConfig), isHttp, {
+    ...featureConfig.server,
+    auth: featureConfig.auth,
+  });
 }
 
-main().catch((error) => {
+main().catch(error => {
   console.error(
     error instanceof Error ? error.message : `Failed to start MCP server: ${String(error)}`,
   );

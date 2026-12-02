@@ -4,7 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
 import { BraveWebSearchTool } from '../../src/tools/BraveWebSearchTool.js';
 import { createMockBraveSearch } from '../mocks/index.js';
-import { getFirstTextContent, getMetaStructuredContent, getStructuredContent } from './tool-result-helpers.js';
+import {
+  getFirstTextContent,
+  getMetaStructuredContent,
+  getStructuredContent,
+} from './tool-result-helpers.js';
 
 interface WebStructuredContent {
   query: string;
@@ -181,10 +185,7 @@ describe('braveWebSearchTool', () => {
       moreResultsAvailable: false,
       items: [],
     });
-    expect(log).toHaveBeenCalledWith(
-      'No results found for "none"',
-      'info',
-    );
+    expect(log).toHaveBeenCalledWith('No results found for "none"', 'info');
   });
 
   it('returns structured error payload in UI mode when execute catches', async () => {

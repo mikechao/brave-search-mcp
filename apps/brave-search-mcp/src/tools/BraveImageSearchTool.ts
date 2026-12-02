@@ -16,7 +16,13 @@ import {
 
 const imageSearchInputSchema = z.object({
   query: z.string().describe('The term to search the internet for images of'),
-  count: z.number().min(1).max(50).optional().default(10).describe('The number of images to search for, minimum 1, maximum 50'),
+  count: z
+    .number()
+    .min(1)
+    .max(50)
+    .optional()
+    .default(10)
+    .describe('The number of images to search for, minimum 1, maximum 50'),
   justification: justificationInputSchema,
 });
 
@@ -44,7 +50,8 @@ export type BraveImageSearchStructuredContent = z.infer<typeof imageSearchOutput
 
 export class BraveImageSearchTool {
   public readonly name = TOOL_NAMES.image;
-  public readonly description = 'A tool for searching the web for images using the Brave Search API.';
+  public readonly description =
+    'A tool for searching the web for images using the Brave Search API.';
   public readonly inputSchema = imageSearchInputSchema;
   public readonly outputSchema = imageSearchOutputSchema;
 
@@ -75,7 +82,12 @@ export class BraveImageSearchTool {
     },
   };
 
-  constructor(private logMessage: ToolLogger, private braveSearch: BraveSearch, private isUI: boolean = false, private interceptors: readonly ToolInterceptor[] = []) {}
+  constructor(
+    private logMessage: ToolLogger,
+    private braveSearch: BraveSearch,
+    private isUI: boolean = false,
+    private interceptors: readonly ToolInterceptor[] = [],
+  ) {}
 
   public async execute(input: z.infer<typeof imageSearchInputSchema>): Promise<CallToolResult> {
     return executeTool({
@@ -83,18 +95,19 @@ export class BraveImageSearchTool {
       input,
       outputSchema: this.isUI ? undefined : this.outputSchema,
       executeCore: value => this.executeCore(value),
-      buildErrorResult: (value, error) => buildToolErrorResult(
-        this.name,
-        error,
-        this.isUI
-          ? {
-              query: value.query,
-              count: 0,
-              items: [],
-              error: getErrorMessage(error),
-            }
-          : undefined,
-      ),
+      buildErrorResult: (value, error) =>
+        buildToolErrorResult(
+          this.name,
+          error,
+          this.isUI
+            ? {
+                query: value.query,
+                count: 0,
+                items: [],
+                error: getErrorMessage(error),
+              }
+            : undefined,
+        ),
       interceptors: this.interceptors,
     });
   }
@@ -120,8 +133,7 @@ export class BraveImageSearchTool {
       // Use thumbnail.src (proxied through imgs.search.brave.com) for CSP compatibility
       const thumbnail = result.thumbnail;
       const pageUrl = result.url;
-      if (!thumbnail?.src || !pageUrl)
-        continue;
+      if (!thumbnail?.src || !pageUrl) continue;
 
       imageItems.push({
         title: result.title ?? '',
@@ -134,13 +146,13 @@ export class BraveImageSearchTool {
       });
     }
     const widgetText = this.isUI
-      ? `Found ${imageItems.length} image results for "${query}". `
-      + 'IMPORTANT: You CANNOT see the image titles, sources, URLs, metadata, or pixel contents. '
-      + 'The user sees an image widget, but you have NO information about the individual results. '
-      + 'Do NOT claim to recognize, describe, or analyze any image from this result set. '
-      + 'Simply tell the user the images are displayed in the widget and wait for them to share details. '
-      + 'Tell the user to click the + icon on any image to add it to the conversation, '
-      + 'then you will be able to discuss that specific image.'
+      ? `Found ${imageItems.length} image results for "${query}". ` +
+        'IMPORTANT: You CANNOT see the image titles, sources, URLs, metadata, or pixel contents. ' +
+        'The user sees an image widget, but you have NO information about the individual results. ' +
+        'Do NOT claim to recognize, describe, or analyze any image from this result set. ' +
+        'Simply tell the user the images are displayed in the widget and wait for them to share details. ' +
+        'Tell the user to click the + icon on any image to add it to the conversation, ' +
+        'then you will be able to discuss that specific image.'
       : undefined;
     return buildSearchToolResult(
       { query, count: imageItems.length, items: imageItems },

@@ -4,7 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
 import { BraveVideoSearchTool } from '../../src/tools/BraveVideoSearchTool.js';
 import { createMockBraveSearch } from '../mocks/index.js';
-import { getFirstTextContent, getMetaStructuredContent, getStructuredContent } from './tool-result-helpers.js';
+import {
+  getFirstTextContent,
+  getMetaStructuredContent,
+  getStructuredContent,
+} from './tool-result-helpers.js';
 
 interface VideoStructuredContent {
   query: string;
@@ -99,7 +103,11 @@ describe('braveVideoSearchTool', () => {
 
     const { items } = getStructuredContent<VideoStructuredContent>(result);
     expect(items).toMatchObject([
-      { title: 'Advanced TypeScript', requiresSubscription: true, tags: ['typescript', 'advanced'] },
+      {
+        title: 'Advanced TypeScript',
+        requiresSubscription: true,
+        tags: ['typescript', 'advanced'],
+      },
       { title: 'No Extras', creator: 'Plain Creator' },
     ]);
   });
@@ -193,9 +201,7 @@ describe('braveVideoSearchTool', () => {
       moreResultsAvailable: false,
       items: [],
     });
-    expect(log).toHaveBeenCalledWith(
-      'No video results found for "none"',
-    );
+    expect(log).toHaveBeenCalledWith('No video results found for "none"');
   });
 
   it('returns structured error payload in UI mode when execute catches', async () => {

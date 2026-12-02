@@ -1,7 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getCallerIdentity, getRequestContext } from '../../src/auth/identity-context.js';
 import { OAUTH_PROTECTED_RESOURCE_METADATA_PATH } from '../../src/auth/oauth-resource-server.js';
-import { startServer, startStdioServer, startStreamableHttpServer } from '../../src/server-utils.js';
+import {
+  startServer,
+  startStdioServer,
+  startStreamableHttpServer,
+} from '../../src/server-utils.js';
 import { jwtFixtureJwks } from '../helpers/jwt-fixtures.js';
 import {
   buildOAuthAuthorizationServerMetadata,
@@ -25,10 +29,15 @@ const mockState = vi.hoisted(() => {
   const mockHttpServer = {
     close: vi.fn((cb?: () => void) => cb?.()),
   };
-  const serveMock = vi.fn((_options: { fetch: (request: Request) => Promise<Response>; port: number; hostname: string }, callback?: () => void) => {
-    callback?.();
-    return mockHttpServer;
-  });
+  const serveMock = vi.fn(
+    (
+      _options: { fetch: (request: Request) => Promise<Response>; port: number; hostname: string },
+      callback?: () => void,
+    ) => {
+      callback?.();
+      return mockHttpServer;
+    },
+  );
 
   return {
     serveStdioMock,
@@ -46,7 +55,7 @@ vi.mock('@modelcontextprotocol/server/stdio', () => ({
 }));
 
 vi.mock(import('@modelcontextprotocol/server'), async importOriginal => ({
-  ...await importOriginal(),
+  ...(await importOriginal()),
   createMcpHandler: mockState.createMcpHandlerMock,
 }));
 
@@ -78,8 +87,7 @@ function createMcpRequest(
 
 async function fetchHttp(request: Request): Promise<Response> {
   const listener = mockState.serveMock.mock.lastCall?.[0];
-  if (!listener)
-    throw new TypeError('Expected the HTTP listener to start');
+  if (!listener) throw new TypeError('Expected the HTTP listener to start');
   return listener.fetch(request);
 }
 
@@ -99,8 +107,7 @@ function installOAuthJwksFetchMock(jwksStatus = 200) {
     const url = toUrlString(input);
     if (url === `${OAUTH_FIXTURE_ISSUER}${OAUTH_FIXTURE_DISCOVERY_PATH}`)
       return createJsonResponse(buildOAuthAuthorizationServerMetadata());
-    if (url === OAUTH_FIXTURE_JWKS_URI)
-      return createJsonResponse(jwtFixtureJwks, jwksStatus);
+    if (url === OAUTH_FIXTURE_JWKS_URI) return createJsonResponse(jwtFixtureJwks, jwksStatus);
     throw new Error(`Unexpected fetch ${url}`);
   });
 }
@@ -108,8 +115,7 @@ function installOAuthJwksFetchMock(jwksStatus = 200) {
 function restoreEnvVar(key: 'PORT' | 'HOST' | 'ALLOWED_HOSTS', value: string | undefined) {
   if (value === undefined) {
     delete process.env[key];
-  }
-  else {
+  } else {
     process.env[key] = value;
   }
 }
@@ -136,11 +142,13 @@ describe('server-utils', () => {
     restoreEnvVar('PORT', originalPort);
     restoreEnvVar('HOST', originalHost);
     restoreEnvVar('ALLOWED_HOSTS', originalAllowedHosts);
-    globalThis.fetch = vi.fn().mockImplementation(async () =>
-      new Response(JSON.stringify(jwtFixtureJwks), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }));
+    globalThis.fetch = vi.fn().mockImplementation(
+      async () =>
+        new Response(JSON.stringify(jwtFixtureJwks), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+    );
   });
 
   afterEach(() => {
@@ -163,10 +171,13 @@ describe('server-utils', () => {
     await startStdioServer(createServer);
 
     expect(createServer).toHaveBeenCalledTimes(1);
-    expect(mockState.serveStdioMock).toHaveBeenCalledWith(createServer, expect.objectContaining({
-      legacy: 'reject',
-      transport: expect.any(Object),
-    }));
+    expect(mockState.serveStdioMock).toHaveBeenCalledWith(
+      createServer,
+      expect.objectContaining({
+        legacy: 'reject',
+        transport: expect.any(Object),
+      }),
+    );
     expect(seenIdentity).toEqual({ transport: 'stdio', authSource: 'stdio-process' });
   });
 
@@ -180,7 +191,11 @@ describe('server-utils', () => {
 
     await startStdioServer(createServer, { auth: { callerId: 'ops-session-1' } });
 
-    expect(seenIdentity).toEqual({ transport: 'stdio', authSource: 'stdio-env', callerId: 'ops-session-1' });
+    expect(seenIdentity).toEqual({
+      transport: 'stdio',
+      authSource: 'stdio-env',
+      callerId: 'ops-session-1',
+    });
   });
 
   it('startServer routes to stdio by default', async () => {
@@ -233,7 +248,10 @@ describe('server-utils', () => {
       return server as never;
     });
     const signalHandlers = new Map<string, () => void>();
-    const processOnSpy = vi.spyOn(process, 'on').mockImplementation(((event: string, cb: () => void) => {
+    const processOnSpy = vi.spyOn(process, 'on').mockImplementation(((
+      event: string,
+      cb: () => void,
+    ) => {
       signalHandlers.set(event, cb);
       return process;
     }) as never);
@@ -270,7 +288,10 @@ describe('server-utils', () => {
   it('startStreamableHttpServer starts when Promise.withResolvers is unavailable', async () => {
     process.env.PORT = '4567';
 
-    const originalWithResolversDescriptor = Object.getOwnPropertyDescriptor(Promise, 'withResolvers');
+    const originalWithResolversDescriptor = Object.getOwnPropertyDescriptor(
+      Promise,
+      'withResolvers',
+    );
     Object.defineProperty(Promise, 'withResolvers', {
       value: undefined,
       writable: true,
@@ -290,12 +311,10 @@ describe('server-utils', () => {
       );
       expect(processOnSpy).toHaveBeenCalledWith('SIGINT', expect.any(Function));
       expect(processOnSpy).toHaveBeenCalledWith('SIGTERM', expect.any(Function));
-    }
-    finally {
+    } finally {
       if (originalWithResolversDescriptor) {
         Object.defineProperty(Promise, 'withResolvers', originalWithResolversDescriptor);
-      }
-      else {
+      } else {
         Reflect.deleteProperty(Promise, 'withResolvers');
       }
     }
@@ -342,12 +361,16 @@ describe('server-utils', () => {
   it('requires an explicit browser origin allowlist on non-loopback bindings', async () => {
     process.env.HOST = '0.0.0.0';
     vi.spyOn(process, 'on').mockReturnValue(process);
-    await startStreamableHttpServer(() => createServerLike() as never, { allowedHosts: ['localhost'] });
+    await startStreamableHttpServer(() => createServerLike() as never, {
+      allowedHosts: ['localhost'],
+    });
 
     const headers = { Host: 'localhost:3001', Origin: 'https://browser.example.com' };
     const request = createMcpRequest(headers);
     expect((await fetchHttp(request)).status).toBe(403);
-    expect((await fetchHttp(new Request(request.url, { method: 'OPTIONS', headers }))).status).toBe(403);
+    expect((await fetchHttp(new Request(request.url, { method: 'OPTIONS', headers }))).status).toBe(
+      403,
+    );
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
 
     expect((await fetchHttp(createMcpRequest({ Host: 'localhost:3001' }))).status).toBe(200);
@@ -358,10 +381,14 @@ describe('server-utils', () => {
     vi.spyOn(process, 'on').mockReturnValue(process);
     await startStreamableHttpServer(() => createServerLike() as never);
 
-    const denied = await fetchHttp(createMcpRequest({ Host: 'localhost:3001', Origin: 'https://evil.example.com' }));
+    const denied = await fetchHttp(
+      createMcpRequest({ Host: 'localhost:3001', Origin: 'https://evil.example.com' }),
+    );
     expect(denied.status).toBe(403);
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
-    const allowed = await fetchHttp(createMcpRequest({ Host: 'localhost:3001', Origin: 'http://localhost:8080' }));
+    const allowed = await fetchHttp(
+      createMcpRequest({ Host: 'localhost:3001', Origin: 'http://localhost:8080' }),
+    );
     expect(allowed.status).toBe(200);
   });
 
@@ -374,11 +401,19 @@ describe('server-utils', () => {
       auth: { httpApiKey: 'test-http-key' },
     });
 
-    const headers = { Host: 'mcp.example.com', Origin: 'https://browser.example.com', Authorization: 'Bearer test-http-key' };
-    const wrongHost = await fetchHttp(createMcpRequest({ ...headers, Host: 'browser.example.com' }));
+    const headers = {
+      Host: 'mcp.example.com',
+      Origin: 'https://browser.example.com',
+      Authorization: 'Bearer test-http-key',
+    };
+    const wrongHost = await fetchHttp(
+      createMcpRequest({ ...headers, Host: 'browser.example.com' }),
+    );
     expect(wrongHost.status).toBe(403);
     expect(await wrongHost.json()).toEqual({ error: 'Forbidden: invalid Host header' });
-    const wrongOrigin = await fetchHttp(createMcpRequest({ ...headers, Origin: 'https://mcp.example.com' }));
+    const wrongOrigin = await fetchHttp(
+      createMcpRequest({ ...headers, Origin: 'https://mcp.example.com' }),
+    );
     expect(wrongOrigin.status).toBe(403);
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
     const accepted = await fetchHttp(createMcpRequest(headers));
@@ -462,15 +497,17 @@ describe('server-utils', () => {
     const createServer = vi.fn(() => createServerLike() as never);
     vi.spyOn(process, 'on').mockReturnValue(process);
 
-    await expect(startStreamableHttpServer(createServer, {
-      auth: {
-        oauth: {
-          issuer: OAUTH_FIXTURE_ISSUER,
-          audience: OAUTH_FIXTURE_AUDIENCE,
-          resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
+    await expect(
+      startStreamableHttpServer(createServer, {
+        auth: {
+          oauth: {
+            issuer: OAUTH_FIXTURE_ISSUER,
+            audience: OAUTH_FIXTURE_AUDIENCE,
+            resourceUrl: OAUTH_FIXTURE_RESOURCE_URL,
+          },
         },
-      },
-    })).rejects.toThrow(`JWKS endpoint ${OAUTH_FIXTURE_JWKS_URI} returned HTTP 503`);
+      }),
+    ).rejects.toThrow(`JWKS endpoint ${OAUTH_FIXTURE_JWKS_URI} returned HTTP 503`);
 
     expect(mockState.serveMock).not.toHaveBeenCalled();
     expect(createServer).not.toHaveBeenCalled();
@@ -484,12 +521,18 @@ describe('server-utils', () => {
     await startStreamableHttpServer(createServer, { auth: { httpApiKey: 'test-http-key' } });
 
     const malformedResponse = await fetchHttp(createMcpRequest({ Authorization: 'Basic nope' }));
-    const wrongKeyResponse = await fetchHttp(createMcpRequest({ Authorization: 'Bearer wrong-key' }));
+    const wrongKeyResponse = await fetchHttp(
+      createMcpRequest({ Authorization: 'Bearer wrong-key' }),
+    );
 
     expect(malformedResponse.status).toBe(401);
-    expect(malformedResponse.headers.get('www-authenticate')).toContain('Bearer error="invalid_token"');
+    expect(malformedResponse.headers.get('www-authenticate')).toContain(
+      'Bearer error="invalid_token"',
+    );
     expect(wrongKeyResponse.status).toBe(401);
-    expect(wrongKeyResponse.headers.get('www-authenticate')).toContain('Bearer error="invalid_token"');
+    expect(wrongKeyResponse.headers.get('www-authenticate')).toContain(
+      'Bearer error="invalid_token"',
+    );
     expect(createServer).not.toHaveBeenCalled();
     expect(mockState.httpFetchMock).not.toHaveBeenCalled();
   });
@@ -585,7 +628,9 @@ describe('server-utils', () => {
       },
     });
 
-    const response = await fetchHttp(createMcpRequest({ Authorization: `Bearer ${wrongIssuerToken}` }));
+    const response = await fetchHttp(
+      createMcpRequest({ Authorization: `Bearer ${wrongIssuerToken}` }),
+    );
 
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toContain(
@@ -612,7 +657,9 @@ describe('server-utils', () => {
       },
     });
 
-    const response = await fetchHttp(createMcpRequest({ Authorization: `Bearer ${wrongAudienceToken}` }));
+    const response = await fetchHttp(
+      createMcpRequest({ Authorization: `Bearer ${wrongAudienceToken}` }),
+    );
 
     expect(response.status).toBe(401);
     expect(response.headers.get('www-authenticate')).toContain('Bearer error="invalid_token"');
@@ -625,9 +672,11 @@ describe('server-utils', () => {
     globalThis.fetch = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
       const url = toUrlString(input);
       if (url === `${OAUTH_FIXTURE_ISSUER}${OAUTH_FIXTURE_DISCOVERY_PATH}`) {
-        return createJsonResponse(buildOAuthAuthorizationServerMetadata({
-          introspection_endpoint: OAUTH_FIXTURE_INTROSPECTION_ENDPOINT,
-        }));
+        return createJsonResponse(
+          buildOAuthAuthorizationServerMetadata({
+            introspection_endpoint: OAUTH_FIXTURE_INTROSPECTION_ENDPOINT,
+          }),
+        );
       }
       if (url === OAUTH_FIXTURE_INTROSPECTION_ENDPOINT)
         return createJsonResponse(buildOAuthIntrospectionResponse({ active: false }));

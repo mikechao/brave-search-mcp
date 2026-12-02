@@ -14,7 +14,7 @@ const modeModules = [
 ] as const;
 
 describe('widget mode modules', () => {
-  it.each(modeModules)('imports %s without DOM side effects', async (modulePath) => {
+  it.each(modeModules)('imports %s without DOM side effects', async modulePath => {
     const module = await import(modulePath);
 
     expect(module.default).toBeTypeOf('function');

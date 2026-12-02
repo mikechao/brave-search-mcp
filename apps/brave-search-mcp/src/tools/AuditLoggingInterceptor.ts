@@ -1,5 +1,10 @@
 import type { AuthSource, TransportKind } from '../auth/identity-context.js';
-import type { PreInterceptorResult, ToolAfterInterceptorContext, ToolInterceptor, ToolInterceptorContext } from './tool-helpers.js';
+import type {
+  PreInterceptorResult,
+  ToolAfterInterceptorContext,
+  ToolInterceptor,
+  ToolInterceptorContext,
+} from './tool-helpers.js';
 import { createHash } from 'node:crypto';
 import process from 'node:process';
 
@@ -47,12 +52,10 @@ export class AuditLoggingInterceptor implements ToolInterceptor {
   constructor(private readonly config: AuditLoggingConfig) {}
 
   async before(context: ToolInterceptorContext): Promise<PreInterceptorResult | void> {
-    if (!this.config.requireJustification)
-      return;
+    if (!this.config.requireJustification) return;
 
-    const justification = typeof context.input.justification === 'string'
-      ? context.input.justification.trim()
-      : '';
+    const justification =
+      typeof context.input.justification === 'string' ? context.input.justification.trim() : '';
 
     if (!justification) {
       return {
@@ -64,8 +67,7 @@ export class AuditLoggingInterceptor implements ToolInterceptor {
   }
 
   async after(context: ToolAfterInterceptorContext): Promise<void> {
-    if (!this.config.auditLoggingEnabled)
-      return;
+    if (!this.config.auditLoggingEnabled) return;
     writeAuditEvent(this.buildEvent(context));
   }
 
@@ -98,7 +100,9 @@ export class AuditLoggingInterceptor implements ToolInterceptor {
       ...(context.denyCode ? { denyCode: context.denyCode } : {}),
       ...(context.denyReason ? { denyReason: context.denyReason } : {}),
       ...(context.outcome === 'error' ? { errorCode: 'TOOL_EXECUTION_ERROR' } : {}),
-      ...(this.config.logRawInputs && context.errorMessage ? { errorMessage: context.errorMessage } : {}),
+      ...(this.config.logRawInputs && context.errorMessage
+        ? { errorMessage: context.errorMessage }
+        : {}),
     };
   }
 
@@ -118,8 +122,7 @@ export class AuditLoggingInterceptor implements ToolInterceptor {
     key: 'query' | 'url' | 'justification',
     value: string | undefined,
   ): Partial<AuditEvent> {
-    if (value === undefined)
-      return {};
+    if (value === undefined) return {};
 
     const lengthKey = `${key}Length` as const;
     if (this.config.logRawInputs) {

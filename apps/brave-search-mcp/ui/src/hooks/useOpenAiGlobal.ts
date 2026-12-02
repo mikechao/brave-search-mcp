@@ -23,29 +23,30 @@ const SET_GLOBALS_EVENT_TYPE = 'openai:set_globals';
 export function useOpenAiGlobal<K extends keyof OpenAIWidgetRuntime>(
   key: K,
 ): OpenAIWidgetRuntime[K] | undefined {
-  const subscribe = useCallback((onStoreChange: () => void) => {
-    if (typeof window === 'undefined')
-      return () => {};
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
+      if (typeof window === 'undefined') return () => {};
 
-    const handleSetGlobal = (event: Event) => {
-      const customEvent = event as OpenAISetGlobalsEvent;
-      if (customEvent.detail?.globals && key in customEvent.detail.globals) {
-        onStoreChange();
-      }
-    };
+      const handleSetGlobal = (event: Event) => {
+        const customEvent = event as OpenAISetGlobalsEvent;
+        if (customEvent.detail?.globals && key in customEvent.detail.globals) {
+          onStoreChange();
+        }
+      };
 
-    window.addEventListener(SET_GLOBALS_EVENT_TYPE, handleSetGlobal, {
-      passive: true,
-    });
+      window.addEventListener(SET_GLOBALS_EVENT_TYPE, handleSetGlobal, {
+        passive: true,
+      });
 
-    return () => {
-      window.removeEventListener(SET_GLOBALS_EVENT_TYPE, handleSetGlobal);
-    };
-  }, [key]);
+      return () => {
+        window.removeEventListener(SET_GLOBALS_EVENT_TYPE, handleSetGlobal);
+      };
+    },
+    [key],
+  );
 
   const getSnapshot = useCallback(() => {
-    if (typeof window === 'undefined')
-      return undefined;
+    if (typeof window === 'undefined') return undefined;
     return window.openai?.[key];
   }, [key]);
   const getServerSnapshot = useCallback(() => undefined, []);

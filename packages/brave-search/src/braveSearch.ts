@@ -154,7 +154,7 @@ export class BraveSearch {
   } {
     try {
       const webSearchResponse = this.webSearch(query, options, signal);
-      const summaryPromise = webSearchResponse.then(async (webSearchResponse) => {
+      const summaryPromise = webSearchResponse.then(async webSearchResponse => {
         const summarizerKey = webSearchResponse.summarizer?.key;
 
         if (summarizerKey) {
@@ -165,8 +165,7 @@ export class BraveSearch {
       });
 
       return { webSearch: webSearchResponse, summary: summaryPromise };
-    }
-    catch (error) {
+    } catch (error) {
       throw this.handleApiError(error);
     }
   }
@@ -205,8 +204,7 @@ export class BraveSearch {
         throw this.buildApiError(response.status, response.statusText, data);
       }
       return response.json() as Promise<LocalPoiSearchApiResponse>;
-    }
-    catch (error) {
+    } catch (error) {
       throw this.handleApiError(error);
     }
   }
@@ -228,8 +226,7 @@ export class BraveSearch {
         throw this.buildApiError(response.status, response.statusText, data);
       }
       return response.json() as Promise<LocalDescriptionsSearchApiResponse>;
-    }
-    catch (error) {
+    } catch (error) {
       throw this.handleApiError(error);
     }
   }
@@ -262,8 +259,7 @@ export class BraveSearch {
 
       if (summaryResponse.status === 'complete' && summaryResponse.summary) {
         return summaryResponse;
-      }
-      else if (summaryResponse.status === 'failed') {
+      } else if (summaryResponse.status === 'failed') {
         throw new BraveSearchError('Summary generation failed');
       }
 
@@ -301,15 +297,14 @@ export class BraveSearch {
         throw this.buildApiError(response.status, response.statusText, data);
       }
       return response.json() as Promise<T>;
-    }
-    catch (error) {
+    } catch (error) {
       throw this.handleApiError(error);
     }
   }
 
   private getHeaders(): Record<string, string> {
     return {
-      'Accept': 'application/json',
+      Accept: 'application/json',
       'Accept-Encoding': 'gzip',
       'X-Subscription-Token': this.apiKey,
     };
@@ -338,11 +333,9 @@ export class BraveSearch {
     const message = responseData?.message || statusText;
     if (status === 429) {
       return new BraveSearchError(`Rate limit exceeded: ${message}`, responseData);
-    }
-    else if (status === 401) {
+    } else if (status === 401) {
       return new BraveSearchError(`Authentication error: ${message}`, responseData);
-    }
-    else {
+    } else {
       return new BraveSearchError(`API error (${status}): ${message}`, responseData);
     }
   }

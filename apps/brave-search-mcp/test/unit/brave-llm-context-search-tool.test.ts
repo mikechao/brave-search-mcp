@@ -17,7 +17,11 @@ describe('braveLLMContextSearchTool', () => {
   it('uses compact mode by default and clamps request limits', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
-    const tool = new BraveLLMContextSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
+    const tool = new BraveLLMContextSearchTool(
+      log,
+      mockBraveSearch as unknown as BraveSearch,
+      false,
+    );
 
     mockBraveSearch.llmContextSearch.mockResolvedValue({
       grounding: {
@@ -59,18 +63,24 @@ describe('braveLLMContextSearchTool', () => {
     });
 
     const { items } = getStructuredContent<ContextSearchOutput>(result);
-    expect(items).toEqual([{
-      title: 'Banana science',
-      url: 'https://example.com/banana',
-      age: 'Monday, January 01, 2024',
-      snippets: ['Bananas turn yellow as chlorophyll breaks down.'],
-    }]);
+    expect(items).toEqual([
+      {
+        title: 'Banana science',
+        url: 'https://example.com/banana',
+        age: 'Monday, January 01, 2024',
+        snippets: ['Bananas turn yellow as chlorophyll breaks down.'],
+      },
+    ]);
   });
 
   it('filters noisy snippets, deduplicates, and truncates in compact mode', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
-    const tool = new BraveLLMContextSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
+    const tool = new BraveLLMContextSearchTool(
+      log,
+      mockBraveSearch as unknown as BraveSearch,
+      false,
+    );
 
     mockBraveSearch.llmContextSearch.mockResolvedValue({
       grounding: {
@@ -97,7 +107,9 @@ describe('braveLLMContextSearchTool', () => {
       maximumNumberOfSnippetsPerUrl: 8,
     });
 
-    const { items: [item] } = getStructuredContent<ContextSearchOutput>(result);
+    const {
+      items: [item],
+    } = getStructuredContent<ContextSearchOutput>(result);
     expect(item.snippets.length).toBeGreaterThan(0);
     expect(item.snippets.length).toBeLessThanOrEqual(2);
     for (const snippet of item.snippets as string[]) {
@@ -110,7 +122,11 @@ describe('braveLLMContextSearchTool', () => {
   it('enforces compact output budget', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
-    const tool = new BraveLLMContextSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
+    const tool = new BraveLLMContextSearchTool(
+      log,
+      mockBraveSearch as unknown as BraveSearch,
+      false,
+    );
 
     mockBraveSearch.llmContextSearch.mockResolvedValue({
       grounding: {
@@ -143,7 +159,11 @@ describe('braveLLMContextSearchTool', () => {
   it('supports full mode with raw snippet payloads', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
-    const tool = new BraveLLMContextSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
+    const tool = new BraveLLMContextSearchTool(
+      log,
+      mockBraveSearch as unknown as BraveSearch,
+      false,
+    );
 
     mockBraveSearch.llmContextSearch.mockResolvedValue({
       grounding: {
@@ -173,7 +193,9 @@ describe('braveLLMContextSearchTool', () => {
       context_threshold_mode: 'disabled',
     });
 
-    const { items: [item] } = getStructuredContent<ContextSearchOutput>(result);
+    const {
+      items: [item],
+    } = getStructuredContent<ContextSearchOutput>(result);
     expect(item.snippets[0]).toEqual({ foo: 'bar' });
     expect(item.snippets[1]).toBe('plain text snippet');
   });
@@ -181,7 +203,11 @@ describe('braveLLMContextSearchTool', () => {
   it('uses the url itself for retrieval and filters to exact URL matches', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
-    const tool = new BraveLLMContextSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
+    const tool = new BraveLLMContextSearchTool(
+      log,
+      mockBraveSearch as unknown as BraveSearch,
+      false,
+    );
 
     mockBraveSearch.llmContextSearch.mockResolvedValue({
       grounding: {
@@ -217,17 +243,23 @@ describe('braveLLMContextSearchTool', () => {
     });
 
     const { items } = getStructuredContent<ContextSearchOutput>(result);
-    expect(items).toEqual([{
-      url: 'https://example.com/target',
-      title: 'Target page',
-      snippets: ['Target snippet one.'],
-    }]);
+    expect(items).toEqual([
+      {
+        url: 'https://example.com/target',
+        title: 'Target page',
+        snippets: ['Target snippet one.'],
+      },
+    ]);
   });
 
   it('returns an empty result when url filter has no matches', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
-    const tool = new BraveLLMContextSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
+    const tool = new BraveLLMContextSearchTool(
+      log,
+      mockBraveSearch as unknown as BraveSearch,
+      false,
+    );
 
     mockBraveSearch.llmContextSearch.mockResolvedValue({
       grounding: {
@@ -253,7 +285,11 @@ describe('braveLLMContextSearchTool', () => {
   it('returns an empty result when compact mode filters away every snippet', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
-    const tool = new BraveLLMContextSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
+    const tool = new BraveLLMContextSearchTool(
+      log,
+      mockBraveSearch as unknown as BraveSearch,
+      false,
+    );
 
     mockBraveSearch.llmContextSearch.mockResolvedValue({
       grounding: {
@@ -277,16 +313,17 @@ describe('braveLLMContextSearchTool', () => {
     });
 
     expect(getStructuredContent(result)).toEqual({ items: [] });
-    expect(log).toHaveBeenCalledWith(
-      'No LLM context results found for "banana ripening"',
-      'info',
-    );
+    expect(log).toHaveBeenCalledWith('No LLM context results found for "banana ripening"', 'info');
   });
 
   it('returns an empty result when compact mode filters away every snippet for a targeted url', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
-    const tool = new BraveLLMContextSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
+    const tool = new BraveLLMContextSearchTool(
+      log,
+      mockBraveSearch as unknown as BraveSearch,
+      false,
+    );
 
     mockBraveSearch.llmContextSearch.mockResolvedValue({
       grounding: {
@@ -325,7 +362,11 @@ describe('braveLLMContextSearchTool', () => {
   it('returns an empty result when compact output budget cannot fit the first line', async () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = createLogStub();
-    const tool = new BraveLLMContextSearchTool(log, mockBraveSearch as unknown as BraveSearch, false);
+    const tool = new BraveLLMContextSearchTool(
+      log,
+      mockBraveSearch as unknown as BraveSearch,
+      false,
+    );
 
     mockBraveSearch.llmContextSearch.mockResolvedValue({
       grounding: {
@@ -346,10 +387,7 @@ describe('braveLLMContextSearchTool', () => {
     });
 
     expect(getStructuredContent(result)).toEqual({ items: [] });
-    expect(log).toHaveBeenCalledWith(
-      'No LLM context results found for "banana ripening"',
-      'info',
-    );
+    expect(log).toHaveBeenCalledWith('No LLM context results found for "banana ripening"', 'info');
   });
 });
 
@@ -358,9 +396,16 @@ describe('braveLLMContextSearchTool interceptors', () => {
     const mockBraveSearch = createMockBraveSearch();
     const log = vi.fn();
     const denyInterceptor: ToolInterceptor = {
-      async before() { return { allow: false, reason: 'test policy deny' }; },
+      async before() {
+        return { allow: false, reason: 'test policy deny' };
+      },
     };
-    const tool = new BraveLLMContextSearchTool(log, mockBraveSearch as unknown as BraveSearch, false, [denyInterceptor]);
+    const tool = new BraveLLMContextSearchTool(
+      log,
+      mockBraveSearch as unknown as BraveSearch,
+      false,
+      [denyInterceptor],
+    );
 
     const result = await tool.execute({ query: 'why are bananas yellow' });
 

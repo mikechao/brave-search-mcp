@@ -133,10 +133,7 @@ describe('toolHelpers', () => {
       count: 3,
       offset: 2,
       moreResultsAvailable: false,
-      items: [
-        { title: 'A' },
-        { title: 'B' },
-      ],
+      items: [{ title: 'A' }, { title: 'B' }],
       extra: {
         fallbackToWeb: true,
       },
@@ -149,10 +146,7 @@ describe('toolHelpers', () => {
       returnedCount: 2,
       offset: 2,
       moreResultsAvailable: false,
-      items: [
-        { title: 'A' },
-        { title: 'B' },
-      ],
+      items: [{ title: 'A' }, { title: 'B' }],
       fallbackToWeb: true,
     });
   });
@@ -196,12 +190,15 @@ describe('toolHelpers', () => {
   });
 
   it('creates paged schemas that preserve the shared web fallback contract', () => {
-    const localFallbackSchema = createPagedSearchOutputSchema(z.object({
-      name: z.string(),
-    }), {
-      webFallbackItems: z.array(webResultSchema).optional(),
-      fallbackToWeb: z.boolean().optional(),
-    });
+    const localFallbackSchema = createPagedSearchOutputSchema(
+      z.object({
+        name: z.string(),
+      }),
+      {
+        webFallbackItems: z.array(webResultSchema).optional(),
+        fallbackToWeb: z.boolean().optional(),
+      },
+    );
 
     const parsed = localFallbackSchema.safeParse({
       query: 'brunch',
@@ -268,7 +265,9 @@ describe('toolHelpers', () => {
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues).toHaveLength(1);
-      expect(result.error.issues[0].message).toBe('Date range must be in format YYYY-MM-DDtoYYYY-MM-DD');
+      expect(result.error.issues[0].message).toBe(
+        'Date range must be in format YYYY-MM-DDtoYYYY-MM-DD',
+      );
     }
   });
 
@@ -277,7 +276,9 @@ describe('toolHelpers', () => {
     expect(result.success).toBe(false);
     if (!result.success) {
       expect(result.error.issues).toHaveLength(1);
-      expect(result.error.issues[0].message).toBe('Date range must contain valid calendar dates and start date must not be after end date');
+      expect(result.error.issues[0].message).toBe(
+        'Date range must contain valid calendar dates and start date must not be after end date',
+      );
     }
   });
 
@@ -311,8 +312,16 @@ describe('toolHelpers', () => {
     it('calls before() on each interceptor in registration order before executeCore', async () => {
       const order: number[] = [];
       const interceptors: ToolInterceptor[] = [
-        { async before() { order.push(1); } },
-        { async before() { order.push(2); } },
+        {
+          async before() {
+            order.push(1);
+          },
+        },
+        {
+          async before() {
+            order.push(2);
+          },
+        },
       ];
       const executeCore = makeSuccessCore();
       await executeTool({ toolName: 'test_tool', input: successInput, executeCore, interceptors });
@@ -323,9 +332,18 @@ describe('toolHelpers', () => {
     it('short-circuits on first deny, does not call executeCore', async () => {
       const executeCore = makeSuccessCore();
       const interceptors: ToolInterceptor[] = [
-        { async before() { return { allow: false, reason: 'blocked' }; } },
+        {
+          async before() {
+            return { allow: false, reason: 'blocked' };
+          },
+        },
       ];
-      const result = await executeTool({ toolName: 'test_tool', input: successInput, executeCore, interceptors });
+      const result = await executeTool({
+        toolName: 'test_tool',
+        input: successInput,
+        executeCore,
+        interceptors,
+      });
       expect(executeCore).not.toHaveBeenCalled();
       expect(result.isError).toBe(true);
       const text = (result.content[0] as { type: 'text'; text: string }).text;
@@ -335,9 +353,18 @@ describe('toolHelpers', () => {
     it('uses default deny message when reason is omitted', async () => {
       const executeCore = makeSuccessCore();
       const interceptors: ToolInterceptor[] = [
-        { async before() { return { allow: false }; } },
+        {
+          async before() {
+            return { allow: false };
+          },
+        },
       ];
-      const result = await executeTool({ toolName: 'test_tool', input: successInput, executeCore, interceptors });
+      const result = await executeTool({
+        toolName: 'test_tool',
+        input: successInput,
+        executeCore,
+        interceptors,
+      });
       const text = (result.content[0] as { type: 'text'; text: string }).text;
       expect(text).toContain('[POLICY:DENIED] request denied');
     });
@@ -345,9 +372,18 @@ describe('toolHelpers', () => {
     it('calls after() with outcome success after executeCore resolves', async () => {
       const captured = vi.fn();
       const interceptors: ToolInterceptor[] = [
-        { async after(ctx) { captured(ctx); } },
+        {
+          async after(ctx) {
+            captured(ctx);
+          },
+        },
       ];
-      await executeTool({ toolName: 'test_tool', input: successInput, executeCore: makeSuccessCore(), interceptors });
+      await executeTool({
+        toolName: 'test_tool',
+        input: successInput,
+        executeCore: makeSuccessCore(),
+        interceptors,
+      });
       expect(captured).toHaveBeenCalledOnce();
       expect(captured.mock.calls[0][0]).toMatchObject({
         outcome: 'success',
@@ -363,19 +399,32 @@ describe('toolHelpers', () => {
       const afterCaptured = vi.fn();
       const interceptors: ToolInterceptor[] = [
         {
-          async before(ctx) { beforeCaptured(ctx); },
-          async after(ctx) { afterCaptured(ctx); },
+          async before(ctx) {
+            beforeCaptured(ctx);
+          },
+          async after(ctx) {
+            afterCaptured(ctx);
+          },
         },
       ];
 
       await runWithRequestContext(
-        createRequestContext({
-          transport: 'http',
-          authSource: 'http-api-key',
-          callerId: 'tenant-7',
-          scopes: ['search:read', 'tools:list'],
-        }, 'req-http-1'),
-        () => executeTool({ toolName: 'test_tool', input: successInput, executeCore: makeSuccessCore(), interceptors }),
+        createRequestContext(
+          {
+            transport: 'http',
+            authSource: 'http-api-key',
+            callerId: 'tenant-7',
+            scopes: ['search:read', 'tools:list'],
+          },
+          'req-http-1',
+        ),
+        () =>
+          executeTool({
+            toolName: 'test_tool',
+            input: successInput,
+            executeCore: makeSuccessCore(),
+            interceptors,
+          }),
       );
 
       expect(beforeCaptured).toHaveBeenCalledOnce();
@@ -400,12 +449,18 @@ describe('toolHelpers', () => {
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const captured = vi.fn();
       const interceptors: ToolInterceptor[] = [
-        { async after(ctx) { captured(ctx); } },
+        {
+          async after(ctx) {
+            captured(ctx);
+          },
+        },
       ];
       const result = await executeTool({
         toolName: 'test_tool',
         input: successInput,
-        executeCore: async () => { throw new Error('fail'); },
+        executeCore: async () => {
+          throw new Error('fail');
+        },
         interceptors,
       });
       expect(captured).toHaveBeenCalledOnce();
@@ -420,7 +475,10 @@ describe('toolHelpers', () => {
 
     it('calls after() with outcome error when executeCore returns a tool error', async () => {
       const after = vi.fn();
-      const toolError: CallToolResult = { isError: true, content: [{ type: 'text', text: 'Web fallback failed' }] };
+      const toolError: CallToolResult = {
+        isError: true,
+        content: [{ type: 'text', text: 'Web fallback failed' }],
+      };
       const result = await executeTool({
         toolName: 'test_tool',
         input: successInput,
@@ -428,21 +486,32 @@ describe('toolHelpers', () => {
         interceptors: [{ after }],
       });
       expect(result).toBe(toolError);
-      expect(after).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-        outcome: 'error',
-        errorMessage: 'Web fallback failed',
-      }));
+      expect(after).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          outcome: 'error',
+          errorMessage: 'Web fallback failed',
+        }),
+      );
     });
 
     it('calls after() with outcome denied when before() denies', async () => {
       const captured = vi.fn();
       const interceptors: ToolInterceptor[] = [
         {
-          async before() { return { allow: false, reason: 'denied', code: 'DENY_CODE' }; },
-          async after(ctx) { captured(ctx); },
+          async before() {
+            return { allow: false, reason: 'denied', code: 'DENY_CODE' };
+          },
+          async after(ctx) {
+            captured(ctx);
+          },
         },
       ];
-      await executeTool({ toolName: 'test_tool', input: successInput, executeCore: makeSuccessCore(), interceptors });
+      await executeTool({
+        toolName: 'test_tool',
+        input: successInput,
+        executeCore: makeSuccessCore(),
+        interceptors,
+      });
       expect(captured).toHaveBeenCalledOnce();
       expect(captured.mock.calls[0][0]).toMatchObject({
         outcome: 'denied',
@@ -459,8 +528,7 @@ describe('toolHelpers', () => {
           async before(ctx) {
             try {
               (ctx.input as Record<string, unknown>).query = 'mutated';
-            }
-            catch {
+            } catch {
               // Object.freeze prevents mutation in strict mode; this is expected
             }
           },
@@ -469,7 +537,7 @@ describe('toolHelpers', () => {
       await executeTool({
         toolName: 'test_tool',
         input: successInput,
-        executeCore: async (input) => {
+        executeCore: async input => {
           receivedInput = input as Record<string, unknown>;
           return { content: [{ type: 'text' as const, text: 'ok' }] };
         },
@@ -481,19 +549,43 @@ describe('toolHelpers', () => {
     it('isFallback is false by default and true when set', async () => {
       const capturedFallback: boolean[] = [];
       const interceptors: ToolInterceptor[] = [
-        { async before(ctx) { capturedFallback.push(ctx.isFallback); } },
+        {
+          async before(ctx) {
+            capturedFallback.push(ctx.isFallback);
+          },
+        },
       ];
-      await executeTool({ toolName: 'test_tool', input: successInput, executeCore: makeSuccessCore(), interceptors });
-      await executeTool({ toolName: 'test_tool', input: successInput, executeCore: makeSuccessCore(), interceptors, isFallback: true });
+      await executeTool({
+        toolName: 'test_tool',
+        input: successInput,
+        executeCore: makeSuccessCore(),
+        interceptors,
+      });
+      await executeTool({
+        toolName: 'test_tool',
+        input: successInput,
+        executeCore: makeSuccessCore(),
+        interceptors,
+        isFallback: true,
+      });
       expect(capturedFallback).toEqual([false, true]);
     });
 
     it('an error thrown inside before() propagates as a tool error result', async () => {
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const interceptors: ToolInterceptor[] = [
-        { async before() { throw new Error('interceptor boom'); } },
+        {
+          async before() {
+            throw new Error('interceptor boom');
+          },
+        },
       ];
-      const result = await executeTool({ toolName: 'test_tool', input: successInput, executeCore: makeSuccessCore(), interceptors });
+      const result = await executeTool({
+        toolName: 'test_tool',
+        input: successInput,
+        executeCore: makeSuccessCore(),
+        interceptors,
+      });
       expect(result.isError).toBe(true);
       consoleSpy.mockRestore();
     });
@@ -501,12 +593,24 @@ describe('toolHelpers', () => {
     it('an error thrown inside after() does not suppress the tool result', async () => {
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const interceptors: ToolInterceptor[] = [
-        { async after() { throw new Error('after boom'); } },
+        {
+          async after() {
+            throw new Error('after boom');
+          },
+        },
       ];
-      const result = await executeTool({ toolName: 'test_tool', input: successInput, executeCore: makeSuccessCore(), interceptors });
+      const result = await executeTool({
+        toolName: 'test_tool',
+        input: successInput,
+        executeCore: makeSuccessCore(),
+        interceptors,
+      });
       expect(result.isError).toBeFalsy();
       expect(result.content[0]).toMatchObject({ type: 'text', text: 'ok' });
-      expect(consoleSpy).toHaveBeenCalledWith(expect.stringMatching(/Error in after\(\) interceptor/), expect.any(Error));
+      expect(consoleSpy).toHaveBeenCalledWith(
+        expect.stringMatching(/Error in after\(\) interceptor/),
+        expect.any(Error),
+      );
       consoleSpy.mockRestore();
     });
   });

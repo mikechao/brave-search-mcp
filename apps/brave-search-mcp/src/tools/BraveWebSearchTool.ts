@@ -20,8 +20,22 @@ import {
 
 const webSearchInputSchema = z.object({
   query: z.string().describe('The term to search the internet for'),
-  count: z.number().min(1).max(20).default(10).optional().describe('The number of results to return, minimum 1, maximum 20'),
-  offset: z.number().min(0).max(9).default(0).optional().describe('The zero-based offset for pagination, indicating the index of the first result to return. Maximum value is 9.'),
+  count: z
+    .number()
+    .min(1)
+    .max(20)
+    .default(10)
+    .optional()
+    .describe('The number of results to return, minimum 1, maximum 20'),
+  offset: z
+    .number()
+    .min(0)
+    .max(9)
+    .default(0)
+    .optional()
+    .describe(
+      'The zero-based offset for pagination, indicating the index of the first result to return. Maximum value is 9.',
+    ),
   freshness: freshnessInputSchema,
   justification: justificationInputSchema,
 });
@@ -33,9 +47,10 @@ export { webSearchOutputSchema };
 
 export class BraveWebSearchTool {
   public readonly name = TOOL_NAMES.web;
-  public readonly description = 'Performs a web search and returns titles, URLs, and short descriptions — not the full content of the pages. '
-    + 'Use this to discover sources or get an overview of what is available on a topic. '
-    + 'Maximum 20 results per request.';
+  public readonly description =
+    'Performs a web search and returns titles, URLs, and short descriptions — not the full content of the pages. ' +
+    'Use this to discover sources or get an overview of what is available on a topic. ' +
+    'Maximum 20 results per request.';
 
   public readonly inputSchema = webSearchInputSchema;
   public readonly outputSchema = webSearchOutputSchema;
@@ -75,19 +90,20 @@ export class BraveWebSearchTool {
       input,
       outputSchema: this.isUI ? undefined : this.outputSchema,
       executeCore: value => this.executeCore(value),
-      buildErrorResult: (value, error) => buildToolErrorResult(
-        this.name,
-        error,
-        this.isUI
-          ? buildPagedStructuredContent({
-              query: value.query,
-              count: value.count ?? 10,
-              items: [],
-              moreResultsAvailable: false,
-              extra: { error: getErrorMessage(error) },
-            })
-          : undefined,
-      ),
+      buildErrorResult: (value, error) =>
+        buildToolErrorResult(
+          this.name,
+          error,
+          this.isUI
+            ? buildPagedStructuredContent({
+                query: value.query,
+                count: value.count ?? 10,
+                items: [],
+                moreResultsAvailable: false,
+                extra: { error: getErrorMessage(error) },
+              })
+            : undefined,
+        ),
       interceptors: this.interceptors,
     });
   }
@@ -141,13 +157,13 @@ export class BraveWebSearchTool {
     }
 
     const widgetText = this.isUI
-      ? `Found ${webItems.length} web results for "${query}". `
-      + 'IMPORTANT: You CANNOT see the result titles, URLs, or descriptions. '
-      + 'The user sees a widget with the results, but you have NO information about them. '
-      + 'Do NOT claim to see details or describe what the results are about. '
-      + 'Simply tell the user the results are displayed in the widget and wait for them to share details. '
-      + 'Tell the user to click the + icon on any result to add it to the conversation, '
-      + 'then you will be able to see and discuss that result.'
+      ? `Found ${webItems.length} web results for "${query}". ` +
+        'IMPORTANT: You CANNOT see the result titles, URLs, or descriptions. ' +
+        'The user sees a widget with the results, but you have NO information about them. ' +
+        'Do NOT claim to see details or describe what the results are about. ' +
+        'Simply tell the user the results are displayed in the widget and wait for them to share details. ' +
+        'Tell the user to click the + icon on any result to add it to the conversation, ' +
+        'then you will be able to see and discuss that result.'
       : undefined;
 
     return buildSearchToolResult(

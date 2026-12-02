@@ -65,7 +65,8 @@ export class BraveMcpServer {
     this.server = new McpServer(
       {
         name: 'Brave Search MCP Server',
-        description: 'A server that provides tools for searching the web, images, videos, and local businesses using the Brave Search API.',
+        description:
+          'A server that provides tools for searching the web, images, videos, and local businesses using the Brave Search API.',
         version: SERVER_VERSION,
       },
       {
@@ -93,7 +94,13 @@ export class BraveMcpServer {
         interceptors: activeInterceptors,
         isFallback: true,
       });
-    const local = new BraveLocalSearchTool(log, braveSearch, executeWebFallback, isUI, activeInterceptors);
+    const local = new BraveLocalSearchTool(
+      log,
+      braveSearch,
+      executeWebFallback,
+      isUI,
+      activeInterceptors,
+    );
     const news = new BraveNewsSearchTool(log, braveSearch, isUI, activeInterceptors);
     const video = new BraveVideoSearchTool(log, braveSearch, isUI, activeInterceptors);
     const llmContext = new BraveLLMContextSearchTool(log, braveSearch, isUI, activeInterceptors);
@@ -115,21 +122,25 @@ export class BraveMcpServer {
     const interceptors: ToolInterceptor[] = [];
     const requestLimit = this.featureConfig.guardrail.requestLimit;
     if (requestLimit !== undefined) {
-      interceptors.push(new UsageGuardrailInterceptor({
-        requestLimit,
-        windowMs: this.featureConfig.guardrail.windowSeconds * 1000,
-        cooldownMs: this.featureConfig.guardrail.cooldownSeconds * 1000,
-      }));
+      interceptors.push(
+        new UsageGuardrailInterceptor({
+          requestLimit,
+          windowMs: this.featureConfig.guardrail.windowSeconds * 1000,
+          cooldownMs: this.featureConfig.guardrail.cooldownSeconds * 1000,
+        }),
+      );
     }
     const auditLoggingEnabled = this.featureConfig.audit.enabled;
     const logRawInputs = this.featureConfig.audit.logRaw;
     const requireJustification = this.featureConfig.guardrail.requireJustification;
     if (auditLoggingEnabled || requireJustification) {
-      interceptors.push(new AuditLoggingInterceptor({
-        auditLoggingEnabled,
-        logRawInputs,
-        requireJustification,
-      }));
+      interceptors.push(
+        new AuditLoggingInterceptor({
+          auditLoggingEnabled,
+          logRawInputs,
+          requireJustification,
+        }),
+      );
     }
     return interceptors;
   }
@@ -153,8 +164,7 @@ export class BraveMcpServer {
       return;
     }
 
-    for (const tool of this.getStandardTools())
-      this.registerStandardTool(tool);
+    for (const tool of this.getStandardTools()) this.registerStandardTool(tool);
   }
 
   private getStandardTools(): StandardToolRegistrationTarget[] {

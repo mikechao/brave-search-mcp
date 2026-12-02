@@ -1,4 +1,8 @@
-import type { PreInterceptorResult, ToolInterceptor, ToolInterceptorContext } from './tool-helpers.js';
+import type {
+  PreInterceptorResult,
+  ToolInterceptor,
+  ToolInterceptorContext,
+} from './tool-helpers.js';
 
 export interface GuardrailConfig {
   requestLimit: number; // positive integer; maximum allowed non-fallback calls
@@ -18,8 +22,7 @@ export class UsageGuardrailInterceptor implements ToolInterceptor {
 
   async before(context: ToolInterceptorContext): Promise<PreInterceptorResult | void> {
     // 1. Skip fallback calls — do not increment or check limits.
-    if (context.isFallback)
-      return;
+    if (context.isFallback) return;
 
     const now = Date.now();
     const state = this.getBucketState(context);
@@ -36,7 +39,9 @@ export class UsageGuardrailInterceptor implements ToolInterceptor {
 
     // 3. Rolling window pruning — drop timestamps older than the window.
     if (this.config.windowMs > 0)
-      state.requestTimestamps = state.requestTimestamps.filter(ts => ts > now - this.config.windowMs);
+      state.requestTimestamps = state.requestTimestamps.filter(
+        ts => ts > now - this.config.windowMs,
+      );
 
     // 4. Limit check — if we are at or over the limit, deny.
     //    Cooldown is only meaningful with a rolling window. For a process-lifetime
@@ -44,11 +49,11 @@ export class UsageGuardrailInterceptor implements ToolInterceptor {
     //    expires the limit is still exhausted — a retry hint would be misleading.
     if (state.requestTimestamps.length >= this.config.requestLimit) {
       const rollingMode = this.config.windowMs > 0;
-      const cooldownHint = rollingMode && this.config.cooldownMs > 0
-        ? ` Retry after ${Math.ceil(this.config.cooldownMs / 1000)}s.`
-        : '';
-      if (rollingMode)
-        state.cooldownUntilMs = now + this.config.cooldownMs;
+      const cooldownHint =
+        rollingMode && this.config.cooldownMs > 0
+          ? ` Retry after ${Math.ceil(this.config.cooldownMs / 1000)}s.`
+          : '';
+      if (rollingMode) state.cooldownUntilMs = now + this.config.cooldownMs;
       return {
         allow: false,
         reason: `Request limit of ${this.config.requestLimit} exceeded.${cooldownHint}`,

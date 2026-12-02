@@ -23,10 +23,14 @@ interface PaginationState {
 }
 
 const APP_INFO = { name: 'Brave News Search', version: '1.0.0' };
-const APP_CAPABILITIES = { availableDisplayModes: ['inline', 'fullscreen', 'pip'] as DisplayMode[] };
+const APP_CAPABILITIES = {
+  availableDisplayModes: ['inline', 'fullscreen', 'pip'] as DisplayMode[],
+};
 
 function getStructuredContent(result: ToolResult | null): NewsSearchData | null {
-  const content = (result?._meta?.structuredContent ?? result?.structuredContent) as NewsSearchData | undefined;
+  const content = (result?._meta?.structuredContent ?? result?.structuredContent) as
+    | NewsSearchData
+    | undefined;
   return content ?? null;
 }
 
@@ -62,54 +66,69 @@ export default function NewsMcpAppMode() {
   const hostData = getStructuredContent(toolResult);
   const currentResult = pagination.awaitingResult
     ? null
-    : pagination.page
-      ?? (currentQuery === null || hostData?.query === currentQuery ? toolResult : null);
+    : (pagination.page ??
+      (currentQuery === null || hostData?.query === currentQuery ? toolResult : null));
   const currentData = getStructuredContent(currentResult);
 
   const justification = toolInputs?.justification;
   const freshness = toolInputs?.freshness;
 
-  const handleLoadPage = useCallback(async (offset: number) => {
-    if (!currentData)
-      return;
+  const handleLoadPage = useCallback(
+    async (offset: number) => {
+      if (!currentData) return;
 
-    setPagination(current => current.search === search ? { ...current, isLoading: true } : current);
-    try {
-      const result = await callServerTool({
-        name: TOOL_NAMES.news,
-        arguments: {
-          query: currentData.query,
-          count: currentData.pageSize ?? currentData.count ?? 10,
-          offset,
-          ...(typeof justification === 'string' ? { justification } : {}),
-          ...(typeof freshness === 'string' ? { freshness } : {}),
-        },
-      });
-      setPagination(current => current.search === search ? { ...current, page: result } : current);
-    }
-    catch (err) {
-      console.error('Failed to load page:', err);
-    }
-    finally {
-      setPagination(current => current.search === search ? { ...current, isLoading: false } : current);
-    }
-  }, [callServerTool, currentData, freshness, justification, search]);
+      setPagination(current =>
+        current.search === search ? { ...current, isLoading: true } : current,
+      );
+      try {
+        const result = await callServerTool({
+          name: TOOL_NAMES.news,
+          arguments: {
+            query: currentData.query,
+            count: currentData.pageSize ?? currentData.count ?? 10,
+            offset,
+            ...(typeof justification === 'string' ? { justification } : {}),
+            ...(typeof freshness === 'string' ? { freshness } : {}),
+          },
+        });
+        setPagination(current =>
+          current.search === search ? { ...current, page: result } : current,
+        );
+      } catch (err) {
+        console.error('Failed to load page:', err);
+      } finally {
+        setPagination(current =>
+          current.search === search ? { ...current, isLoading: false } : current,
+        );
+      }
+    },
+    [callServerTool, currentData, freshness, justification, search],
+  );
 
-  const handleContextChange = useCallback((articles: ContextArticle[]) => {
-    setContextArticles(articles);
+  const handleContextChange = useCallback(
+    (articles: ContextArticle[]) => {
+      setContextArticles(articles);
 
-    if (app) {
-      const contentText = articles.length > 0
-        ? articles.map((article, index) => (
-            `${index + 1}: Title: ${article.title}\nURL: ${article.url}\nAge: ${article.age}\nSource: ${article.source}`
-          )).join('\n\n')
-        : 'No articles selected.';
+      if (app) {
+        const contentText =
+          articles.length > 0
+            ? articles
+                .map(
+                  (article, index) =>
+                    `${index + 1}: Title: ${article.title}\nURL: ${article.url}\nAge: ${article.age}\nSource: ${article.source}`,
+                )
+                .join('\n\n')
+            : 'No articles selected.';
 
-      app.updateModelContext({
-        content: [{ type: 'text', text: contentText }],
-      }).catch(err => console.error('Failed to update model context:', err));
-    }
-  }, [app]);
+        app
+          .updateModelContext({
+            content: [{ type: 'text', text: contentText }],
+          })
+          .catch(err => console.error('Failed to update model context:', err));
+      }
+    },
+    [app],
+  );
 
   if (error) {
     return (
@@ -119,8 +138,7 @@ export default function NewsMcpAppMode() {
       </div>
     );
   }
-  if (!app)
-    return <div className="loading">Connecting...</div>;
+  if (!app) return <div className="loading">Connecting...</div>;
 
   const props: NewsSearchAppProps = {
     toolInputs,

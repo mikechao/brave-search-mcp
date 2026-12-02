@@ -111,10 +111,16 @@ describe('imageMcpMode', () => {
 
   it('keeps an image selected when removal is rejected and removes it on retry', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    vi.stubGlobal('fetch', vi.fn(async () => ({
-      ok: true,
-      blob: async () => ({ type: 'image/png', arrayBuffer: async () => new Uint8Array([1]).buffer }),
-    })));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        blob: async () => ({
+          type: 'image/png',
+          arrayBuffer: async () => new Uint8Array([1]).buffer,
+        }),
+      })),
+    );
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ImageMcpMode = await importImageMcpMode();
     const root = createRoot(document.createElement('div'));
@@ -127,7 +133,9 @@ describe('imageMcpMode', () => {
       expect(mockState.capturedProps?.contextImages).toEqual([image]);
 
       const rejection = new Error('Host rejected removal');
-      mockState.updateModelContext.mockRejectedValueOnce(rejection).mockRejectedValueOnce(rejection);
+      mockState.updateModelContext
+        .mockRejectedValueOnce(rejection)
+        .mockRejectedValueOnce(rejection);
       await act(async () => {
         await expect(onContextChange([])).rejects.toThrow(rejection.message);
       });
@@ -135,8 +143,7 @@ describe('imageMcpMode', () => {
 
       await act(async () => onContextChange([]));
       expect(mockState.capturedProps?.contextImages).toEqual([]);
-    }
-    finally {
+    } finally {
       await act(async () => root.unmount());
     }
   });

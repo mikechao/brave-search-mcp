@@ -48,12 +48,7 @@
       "description": "Search the web for videos"
     }
   ],
-  "keywords": [
-    "brave search",
-    "web search",
-    "image search",
-    "video search"
-  ],
+  "keywords": ["brave search", "web search", "image search", "video search"],
   "license": "GPL-3.0-or-later",
   "user_config": {
     "brave_api_key": {

@@ -42,12 +42,17 @@ export default function ImageSearchApp({
   contextImages = EMPTY_CONTEXT_IMAGES,
   onContextChange,
 }: ImageSearchAppProps) {
-  const data = (toolResult?._meta?.structuredContent ?? toolResult?.structuredContent) as ImageSearchData | undefined;
+  const data = (toolResult?._meta?.structuredContent ?? toolResult?.structuredContent) as
+    | ImageSearchData
+    | undefined;
   const items = data?.items ?? [];
   const hasData = Boolean(data);
   const [pendingImageUrl, setPendingImageUrl] = useState<string | null>(null);
   const [contextError, setContextError] = useState<string>();
-  const contextImageUrls = useMemo(() => new Set(contextImages.map(i => i.imageUrl)), [contextImages]);
+  const contextImageUrls = useMemo(
+    () => new Set(contextImages.map(i => i.imageUrl)),
+    [contextImages],
+  );
   const hasContextSupport = Boolean(onContextChange);
 
   const handleOpenLink = async (item: ImageItem) => {
@@ -56,8 +61,7 @@ export default function ImageSearchApp({
       if (isError) {
         await sendLog({ level: 'warning', data: `Open link rejected: ${item.pageUrl}` });
       }
-    }
-    catch (e) {
+    } catch (e) {
       await sendLog({
         level: 'error',
         data: `Open link failed: ${e instanceof Error ? e.message : String(e)}`,
@@ -66,8 +70,7 @@ export default function ImageSearchApp({
   };
 
   const handleToggleContext = async (item: ImageItem) => {
-    if (!onContextChange || pendingImageUrl !== null)
-      return;
+    if (!onContextChange || pendingImageUrl !== null) return;
 
     const isRemoving = contextImageUrls.has(item.imageUrl);
     const contextImage: ContextImage = {
@@ -86,13 +89,11 @@ export default function ImageSearchApp({
     setContextError(undefined);
     try {
       await onContextChange(nextImages);
-    }
-    catch (error) {
+    } catch (error) {
       const action = isRemoving ? 'remove' : 'add';
       console.error(`Failed to ${action} image in context:`, error);
       setContextError(`Could not ${action} the image. Try again.`);
-    }
-    finally {
+    } finally {
       setPendingImageUrl(null);
     }
   };
@@ -117,7 +118,7 @@ export default function ImageSearchApp({
       requestDisplayMode={requestDisplayMode}
     >
       <section className="image-grid">
-        {items.map((item) => {
+        {items.map(item => {
           const isInContext = contextImageUrls.has(item.imageUrl);
           const isPending = pendingImageUrl === item.imageUrl;
           const pendingLabel = isInContext ? 'Removing from context' : 'Adding to context';
@@ -126,11 +127,7 @@ export default function ImageSearchApp({
             : isInContext
               ? 'Remove from context'
               : 'Add to context';
-          const title = isPending
-            ? pendingLabel
-            : isInContext
-              ? 'In context'
-              : 'Add to context';
+          const title = isPending ? pendingLabel : isInContext ? 'In context' : 'Add to context';
 
           return (
             <article key={item.imageUrl} className="image-thumbnail-shell">
@@ -139,11 +136,7 @@ export default function ImageSearchApp({
                 onClick={() => handleOpenLink(item)}
                 type="button"
               >
-                <img
-                  src={item.imageUrl}
-                  alt={item.title}
-                  loading="lazy"
-                />
+                <img src={item.imageUrl} alt={item.title} loading="lazy" />
                 <div className="image-overlay">
                   <div className="image-overlay-title">{item.title}</div>
                   <div className="image-overlay-source">{item.source}</div>
@@ -158,7 +151,13 @@ export default function ImageSearchApp({
                   title={title}
                   disabled={pendingImageUrl !== null}
                 >
-                  {isPending ? <ContextSpinner /> : isInContext ? <Check width={14} height={14} /> : <Plus width={14} height={14} />}
+                  {isPending ? (
+                    <ContextSpinner />
+                  ) : isInContext ? (
+                    <Check width={14} height={14} />
+                  ) : (
+                    <Plus width={14} height={14} />
+                  )}
                 </button>
               )}
             </article>

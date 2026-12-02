@@ -145,10 +145,14 @@ export function SearchAppLayout({
         <div className="header-right">
           <div className="meta">
             <div className="term">
-              {hasData ? query : (isInitialLoading && loadingQuery ? loadingQuery : `Run ${TOOL_NAMES[variant]} to see results`)}
+              {hasData
+                ? query
+                : isInitialLoading && loadingQuery
+                  ? loadingQuery
+                  : `Run ${TOOL_NAMES[variant]} to see results`}
             </div>
             <div className="count">
-              {hasData ? countLabel : (isInitialLoading ? 'Searching...' : 'Awaiting tool output')}
+              {hasData ? countLabel : isInitialLoading ? 'Searching...' : 'Awaiting tool output'}
               {hasData && pagination && pageInfo}
               {contextInfo}
             </div>
@@ -176,25 +180,17 @@ export function SearchAppLayout({
 
       {error && (
         <div className="error-banner">
-          <strong>Error:</strong>
-          {' '}
-          {error}
+          <strong>Error:</strong> {error}
         </div>
       )}
 
-      {infoBanner && (
-        <div className="info-banner">
-          {infoBanner}
-        </div>
-      )}
+      {infoBanner && <div className="info-banner">{infoBanner}</div>}
 
       {isInitialLoading && !hasData && (
         <section className="loading-state">
           <Spinner size={32} strokeWidth={3} />
           <p>
-            Searching for
-            {' '}
-            <strong>{loadingQuery || '...'}</strong>
+            Searching for <strong>{loadingQuery || '...'}</strong>
           </p>
         </section>
       )}
@@ -218,46 +214,50 @@ export function SearchAppLayout({
           className={`results-region${isPaginationLoading ? ' results-region--loading' : ''}`}
           aria-busy={isPaginationLoading}
         >
-          <div className={`results-content${isPaginationLoading ? ' results-content--locked' : ''}`} inert={isPaginationLoading}>
+          <div
+            className={`results-content${isPaginationLoading ? ' results-content--locked' : ''}`}
+            inert={isPaginationLoading}
+          >
             {children}
           </div>
-          {isPaginationLoading
-            ? (
-                <div className="results-loading-overlay" role="status" aria-label="Loading page results">
-                  <div className="results-loading-content">
-                    <Spinner size={28} strokeWidth={3} />
-                    <span>Loading results...</span>
-                  </div>
-                </div>
-              )
-            : null}
+          {isPaginationLoading ? (
+            <div
+              className="results-loading-overlay"
+              role="status"
+              aria-label="Loading page results"
+            >
+              <div className="results-loading-content">
+                <Spinner size={28} strokeWidth={3} />
+                <span>Loading results...</span>
+              </div>
+            </div>
+          ) : null}
         </section>
       )}
 
-      {pagination && hasData && (!isEmpty || pagination.hasPrevious || pagination.hasNext || pagination.isLoading) && (
-        <footer
-          className="app-footer"
-          style={footerStyle}
-        >
-          <nav className="pagination" aria-label="Pagination">
-            <PaginationButton
-              direction="previous"
-              onClick={pagination.onPrevious}
-              disabled={!pagination.hasPrevious || pagination.isLoading}
-              aria-label="Previous page"
-            />
-            <span className="pagination-info">
-              {pagination.isLoading ? 'Loading...' : `Page ${pagination.pageNumber}`}
-            </span>
-            <PaginationButton
-              direction="next"
-              onClick={pagination.onNext}
-              disabled={!pagination.hasNext || pagination.isLoading}
-              aria-label="Next page"
-            />
-          </nav>
-        </footer>
-      )}
+      {pagination &&
+        hasData &&
+        (!isEmpty || pagination.hasPrevious || pagination.hasNext || pagination.isLoading) && (
+          <footer className="app-footer" style={footerStyle}>
+            <nav className="pagination" aria-label="Pagination">
+              <PaginationButton
+                direction="previous"
+                onClick={pagination.onPrevious}
+                disabled={!pagination.hasPrevious || pagination.isLoading}
+                aria-label="Previous page"
+              />
+              <span className="pagination-info">
+                {pagination.isLoading ? 'Loading...' : `Page ${pagination.pageNumber}`}
+              </span>
+              <PaginationButton
+                direction="next"
+                onClick={pagination.onNext}
+                disabled={!pagination.hasNext || pagination.isLoading}
+                aria-label="Next page"
+              />
+            </nav>
+          </footer>
+        )}
     </main>
   );
 }

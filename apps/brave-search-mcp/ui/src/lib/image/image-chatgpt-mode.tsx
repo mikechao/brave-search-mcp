@@ -24,25 +24,23 @@ function inferMimeType(imageUrl: string, responseMimeType: string): string | nul
 
   const cleanUrl = imageUrl.split('?')[0]?.toLowerCase() ?? '';
   const extension = cleanUrl.split('.').pop();
-  if (!extension)
-    return null;
+  if (!extension) return null;
   return UPLOAD_MIME_BY_EXTENSION[extension] ?? null;
 }
 
 function extensionForMimeType(mimeType: string): 'png' | 'jpg' | 'webp' {
-  if (mimeType === 'image/png')
-    return 'png';
-  if (mimeType === 'image/webp')
-    return 'webp';
+  if (mimeType === 'image/png') return 'png';
+  if (mimeType === 'image/webp') return 'webp';
   return 'jpg';
 }
 
 function buildUploadFileName(image: ContextImage, extension: 'png' | 'jpg' | 'webp'): string {
-  const base = image.title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 48) || 'image';
+  const base =
+    image.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 48) || 'image';
   return `${base}.${extension}`;
 }
 
@@ -75,47 +73,55 @@ export default function ImageChatGPTMode() {
   const loadingQuery = query;
   const hasContextSupport = canSetWidgetState && canUploadFile;
 
-  const syncWidgetState = useCallback((images: ContextImage[], fileIdMap: Record<string, string>) => {
-    if (!canSetWidgetState)
-      return;
+  const syncWidgetState = useCallback(
+    (images: ContextImage[], fileIdMap: Record<string, string>) => {
+      if (!canSetWidgetState) return;
 
-    const selectedImages = images.map((image, idx) => ({
-      index: idx + 1,
-      title: image.title,
-      source: image.source,
-      pageUrl: image.pageUrl,
-      imageUrl: image.imageUrl,
-      confidence: image.confidence,
-      width: image.width,
-      height: image.height,
-    }));
-    const metadataText = selectedImages.length > 0
-      ? selectedImages.map(image => (
-          `${image.index}: Title: ${image.title}\n`
-          + `Source: ${image.source}\n`
-          + `Page URL: ${image.pageUrl}\n`
-          + `Image URL: ${image.imageUrl}\n`
-          + `Confidence: ${image.confidence ?? 'N/A'}\n`
-          + `Width: ${image.width ?? 'N/A'}\n`
-          + `Height: ${image.height ?? 'N/A'}`
-        )).join('\n\n')
-      : 'No images selected.';
-    const selectedImageUrls = new Set(images.map(image => image.imageUrl));
-    const fileEntries = Object.entries(fileIdMap).filter(([imageUrl]) => selectedImageUrls.has(imageUrl));
-    const imageIds = fileEntries.map(([, fileId]) => fileId);
-    const rawFileIdsByImageUrl = Object.fromEntries(fileEntries);
+      const selectedImages = images.map((image, idx) => ({
+        index: idx + 1,
+        title: image.title,
+        source: image.source,
+        pageUrl: image.pageUrl,
+        imageUrl: image.imageUrl,
+        confidence: image.confidence,
+        width: image.width,
+        height: image.height,
+      }));
+      const metadataText =
+        selectedImages.length > 0
+          ? selectedImages
+              .map(
+                image =>
+                  `${image.index}: Title: ${image.title}\n` +
+                  `Source: ${image.source}\n` +
+                  `Page URL: ${image.pageUrl}\n` +
+                  `Image URL: ${image.imageUrl}\n` +
+                  `Confidence: ${image.confidence ?? 'N/A'}\n` +
+                  `Width: ${image.width ?? 'N/A'}\n` +
+                  `Height: ${image.height ?? 'N/A'}`,
+              )
+              .join('\n\n')
+          : 'No images selected.';
+      const selectedImageUrls = new Set(images.map(image => image.imageUrl));
+      const fileEntries = Object.entries(fileIdMap).filter(([imageUrl]) =>
+        selectedImageUrls.has(imageUrl),
+      );
+      const imageIds = fileEntries.map(([, fileId]) => fileId);
+      const rawFileIdsByImageUrl = Object.fromEntries(fileEntries);
 
-    setWidgetState({
-      modelContent: metadataText,
-      privateContent: {
-        selectedImages,
-        count: selectedImages.length,
-        rawFileIds: imageIds,
-        rawFileIdsByImageUrl,
-      },
-      imageIds,
-    });
-  }, [canSetWidgetState, setWidgetState]);
+      setWidgetState({
+        modelContent: metadataText,
+        privateContent: {
+          selectedImages,
+          count: selectedImages.length,
+          rawFileIds: imageIds,
+          rawFileIdsByImageUrl,
+        },
+        imageIds,
+      });
+    },
+    [canSetWidgetState, setWidgetState],
+  );
 
   const clearWidgetState = useCallback(() => {
     syncWidgetState([], {});
@@ -127,69 +133,77 @@ export default function ImageChatGPTMode() {
     }
   }, [canSetWidgetState, canUploadFile, clearWidgetState]);
 
-  const handleContextChange = useCallback(async (images: ContextImage[]) => {
-    if (!hasContextSupport)
-      return;
+  const handleContextChange = useCallback(
+    async (images: ContextImage[]) => {
+      if (!hasContextSupport) return;
 
-    const previousImages = contextImagesRef.current;
-    const previousFileIdsByImageUrl = fileIdsByImageUrlRef.current;
-    const previousImageUrls = new Set(previousImages.map(image => image.imageUrl));
-    const nextImageUrls = new Set(images.map(image => image.imageUrl));
+      const previousImages = contextImagesRef.current;
+      const previousFileIdsByImageUrl = fileIdsByImageUrlRef.current;
+      const previousImageUrls = new Set(previousImages.map(image => image.imageUrl));
+      const nextImageUrls = new Set(images.map(image => image.imageUrl));
 
-    // Remove path (or no-op reorder): update immediately and keep only selected file IDs.
-    if (images.length <= previousImages.length) {
-      const nextFileIdsByImageUrl = Object.fromEntries(
-        Object.entries(previousFileIdsByImageUrl).filter(([imageUrl]) => nextImageUrls.has(imageUrl)),
-      );
-      setContextImages(images);
-      setFileIdsByImageUrl(nextFileIdsByImageUrl);
-      syncWidgetState(images, nextFileIdsByImageUrl);
-      return;
-    }
-
-    // Add path: image list is expected to contain exactly one new image.
-    const addedImage = images.find(image => !previousImageUrls.has(image.imageUrl));
-    if (!addedImage) {
-      setContextImages(images);
-      syncWidgetState(images, previousFileIdsByImageUrl);
-      return;
-    }
-
-    if (isUploadingRef.current) {
-      return;
-    }
-
-    isUploadingRef.current = true;
-    try {
-      const response = await fetch(addedImage.imageUrl);
-      if (!response.ok) {
-        throw new Error(`Image download failed with status ${response.status}`);
+      // Remove path (or no-op reorder): update immediately and keep only selected file IDs.
+      if (images.length <= previousImages.length) {
+        const nextFileIdsByImageUrl = Object.fromEntries(
+          Object.entries(previousFileIdsByImageUrl).filter(([imageUrl]) =>
+            nextImageUrls.has(imageUrl),
+          ),
+        );
+        setContextImages(images);
+        setFileIdsByImageUrl(nextFileIdsByImageUrl);
+        syncWidgetState(images, nextFileIdsByImageUrl);
+        return;
       }
 
-      const blob = await response.blob();
-      const mimeType = inferMimeType(addedImage.imageUrl, blob.type);
-      if (!mimeType) {
-        throw new Error(`Unsupported image type: ${blob.type || 'unknown'}`);
+      // Add path: image list is expected to contain exactly one new image.
+      const addedImage = images.find(image => !previousImageUrls.has(image.imageUrl));
+      if (!addedImage) {
+        setContextImages(images);
+        syncWidgetState(images, previousFileIdsByImageUrl);
+        return;
       }
 
-      const uploadBlob = blob.type === mimeType ? blob : new Blob([blob], { type: mimeType });
-      const extension = extensionForMimeType(mimeType);
-      const file = new File([uploadBlob], buildUploadFileName(addedImage, extension), { type: mimeType });
-      const uploadResult = await uploadFile(file);
-      const fileId = uploadResult?.fileId;
-      if (!fileId) {
-        throw new Error('uploadFile did not return a fileId');
+      if (isUploadingRef.current) {
+        return;
       }
 
-      const nextFileIdsByImageUrl = { ...previousFileIdsByImageUrl, [addedImage.imageUrl]: fileId };
-      syncWidgetState(images, nextFileIdsByImageUrl);
-      setContextImages(images);
-      setFileIdsByImageUrl(nextFileIdsByImageUrl);
-    }
-    finally {
-      isUploadingRef.current = false;
-    }
-  }, [hasContextSupport, syncWidgetState, uploadFile]);
+      isUploadingRef.current = true;
+      try {
+        const response = await fetch(addedImage.imageUrl);
+        if (!response.ok) {
+          throw new Error(`Image download failed with status ${response.status}`);
+        }
+
+        const blob = await response.blob();
+        const mimeType = inferMimeType(addedImage.imageUrl, blob.type);
+        if (!mimeType) {
+          throw new Error(`Unsupported image type: ${blob.type || 'unknown'}`);
+        }
+
+        const uploadBlob = blob.type === mimeType ? blob : new Blob([blob], { type: mimeType });
+        const extension = extensionForMimeType(mimeType);
+        const file = new File([uploadBlob], buildUploadFileName(addedImage, extension), {
+          type: mimeType,
+        });
+        const uploadResult = await uploadFile(file);
+        const fileId = uploadResult?.fileId;
+        if (!fileId) {
+          throw new Error('uploadFile did not return a fileId');
+        }
+
+        const nextFileIdsByImageUrl = {
+          ...previousFileIdsByImageUrl,
+          [addedImage.imageUrl]: fileId,
+        };
+        syncWidgetState(images, nextFileIdsByImageUrl);
+        setContextImages(images);
+        setFileIdsByImageUrl(nextFileIdsByImageUrl);
+      } finally {
+        isUploadingRef.current = false;
+      }
+    },
+    [hasContextSupport, syncWidgetState, uploadFile],
+  );
 
   const props: ImageSearchAppProps = {
     toolInputs: null,
@@ -204,5 +218,7 @@ export default function ImageChatGPTMode() {
     onContextChange: hasContextSupport ? handleContextChange : undefined,
   };
 
-  return <ImageSearchApp {...props} isInitialLoading={isInitialLoading} loadingQuery={loadingQuery} />;
+  return (
+    <ImageSearchApp {...props} isInitialLoading={isInitialLoading} loadingQuery={loadingQuery} />
+  );
 }

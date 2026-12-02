@@ -11,7 +11,10 @@ import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const [tlsDirectory, command, ...args] = process.argv.slice(2);
-assert(tlsDirectory && command, 'Pass the fixture TLS directory, packaged server executable, and any arguments');
+assert(
+  tlsDirectory && command,
+  'Pass the fixture TLS directory, packaged server executable, and any arguments',
+);
 
 // Keep the deadline inside the runner so a timeout reaches child cleanup.
 const deadline = AbortSignal.timeout(20_000);
@@ -22,7 +25,9 @@ const scope = 'search:read';
 const staticKey = 'fixture-static:key';
 const introspectionClientId = 'release-fixture-client';
 const introspectionSecret = 'release-fixture-secret';
-const introspectionCredentials = Buffer.from(`${introspectionClientId}:${introspectionSecret}`).toString('base64');
+const introspectionCredentials = Buffer.from(
+  `${introspectionClientId}:${introspectionSecret}`,
+).toString('base64');
 const fixtureAccessToken = 'fixture-access-token';
 const fixtureRefreshToken = 'fixture-refresh-token';
 const introspectedTokens = new Set();
@@ -30,45 +35,49 @@ let activeJwt;
 const keyId = 'release-fixture-key';
 const protocolVersion = '2026-07-28';
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
-const jwks = { keys: [{ ...publicKey.export({ format: 'jwk' }), kid: keyId, use: 'sig', alg: 'RS256' }] };
+const jwks = {
+  keys: [{ ...publicKey.export({ format: 'jwk' }), kid: keyId, use: 'sig', alg: 'RS256' }],
+};
 const certificate = resolve(tlsDirectory, 'cert.pem');
-const provider = createHttpsServer({
-  cert: readFileSync(certificate),
-  key: readFileSync(resolve(tlsDirectory, 'key.pem')),
-}, async (request, response) => {
-  const issuer = `https://${host}:${provider.address().port}`;
-  response.setHeader('Content-Type', 'application/json');
-  if (request.url === '/.well-known/oauth-authorization-server') {
-    response.end(JSON.stringify({
-      issuer,
-      jwks_uri: `${issuer}/jwks`,
-      introspection_endpoint: `${issuer}/introspect`,
-      introspection_endpoint_auth_methods_supported: ['client_secret_basic'],
-    }));
-  }
-  else if (request.url === '/jwks') {
-    response.end(JSON.stringify(jwks));
-  }
-  else if (request.method === 'POST' && request.url === '/introspect') {
-    if (request.headers.authorization !== `Basic ${introspectionCredentials}`) {
-      response.writeHead(401).end();
-      return;
+const provider = createHttpsServer(
+  {
+    cert: readFileSync(certificate),
+    key: readFileSync(resolve(tlsDirectory, 'key.pem')),
+  },
+  async (request, response) => {
+    const issuer = `https://${host}:${provider.address().port}`;
+    response.setHeader('Content-Type', 'application/json');
+    if (request.url === '/.well-known/oauth-authorization-server') {
+      response.end(
+        JSON.stringify({
+          issuer,
+          jwks_uri: `${issuer}/jwks`,
+          introspection_endpoint: `${issuer}/introspect`,
+          introspection_endpoint_auth_methods_supported: ['client_secret_basic'],
+        }),
+      );
+    } else if (request.url === '/jwks') {
+      response.end(JSON.stringify(jwks));
+    } else if (request.method === 'POST' && request.url === '/introspect') {
+      if (request.headers.authorization !== `Basic ${introspectionCredentials}`) {
+        response.writeHead(401).end();
+        return;
+      }
+      let body = '';
+      for await (const chunk of request.setEncoding('utf8')) body += chunk;
+      const params = new URLSearchParams(body);
+      const token = params.get('token');
+      introspectedTokens.add(token);
+      const claims =
+        token === fixtureAccessToken
+          ? { active: true, iss: issuer, aud: resource, scope }
+          : { active: token === activeJwt };
+      response.end(JSON.stringify(claims));
+    } else {
+      response.writeHead(404).end();
     }
-    let body = '';
-    for await (const chunk of request.setEncoding('utf8'))
-      body += chunk;
-    const params = new URLSearchParams(body);
-    const token = params.get('token');
-    introspectedTokens.add(token);
-    const claims = token === fixtureAccessToken
-      ? { active: true, iss: issuer, aud: resource, scope }
-      : { active: token === activeJwt };
-    response.end(JSON.stringify(claims));
-  }
-  else {
-    response.writeHead(404).end();
-  }
-});
+  },
+);
 
 async function listen(server) {
   server.listen(0, host);
@@ -79,7 +88,7 @@ async function listen(server) {
 function close(server) {
   server.closeIdleConnections();
   return new Promise((resolve, reject) => {
-    server.close(error => error ? reject(error) : resolve());
+    server.close(error => (error ? reject(error) : resolve()));
   });
 }
 
@@ -88,14 +97,18 @@ function requestSignal() {
 }
 
 function accessToken(issuer, grantedScope, typ = 'at+jwt') {
-  const header = Buffer.from(JSON.stringify({ alg: 'RS256', kid: keyId, typ })).toString('base64url');
-  const payload = Buffer.from(JSON.stringify({
-    iss: issuer,
-    aud: resource,
-    sub: 'release-fixture',
-    exp: Math.floor(Date.now() / 1000) + 60,
-    scope: grantedScope,
-  })).toString('base64url');
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256', kid: keyId, typ })).toString(
+    'base64url',
+  );
+  const payload = Buffer.from(
+    JSON.stringify({
+      iss: issuer,
+      aud: resource,
+      sub: 'release-fixture',
+      exp: Math.floor(Date.now() / 1000) + 60,
+      scope: grantedScope,
+    }),
+  ).toString('base64url');
   const input = `${header}.${payload}`;
   return `${input}.${sign('RSA-SHA256', Buffer.from(input), privateKey).toString('base64url')}`;
 }
@@ -104,7 +117,7 @@ function toolsList(url, token) {
   return fetch(`${url}/mcp`, {
     method: 'POST',
     headers: {
-      'Accept': 'application/json, text/event-stream',
+      Accept: 'application/json, text/event-stream',
       'Content-Type': 'application/json',
       'MCP-Protocol-Version': protocolVersion,
       'Mcp-Method': 'tools/list',
@@ -132,11 +145,21 @@ async function withPackagedServer(authEnv, check) {
   await close(reservation);
   deadline.throwIfAborted();
   const url = `http://${host}:${port}`;
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
-    !name.startsWith('BRAVE_MCP_') && name.toUpperCase() !== 'NODE_TLS_REJECT_UNAUTHORIZED',
-  ));
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([name]) =>
+        !name.startsWith('BRAVE_MCP_') && name.toUpperCase() !== 'NODE_TLS_REJECT_UNAUTHORIZED',
+    ),
+  );
   const child = spawn(command, [...args, '--http'], {
-    env: { ...env, ALLOWED_HOSTS: host, BRAVE_API_KEY: 'fixture-brave-key', HOST: host, PORT: String(port), ...authEnv },
+    env: {
+      ...env,
+      ALLOWED_HOSTS: host,
+      BRAVE_API_KEY: 'fixture-brave-key',
+      HOST: host,
+      PORT: String(port),
+      ...authEnv,
+    },
     stdio: ['ignore', 'ignore', 'inherit'],
   });
   const started = once(child, 'spawn');
@@ -151,23 +174,23 @@ async function withPackagedServer(authEnv, check) {
         deadline.throwIfAborted();
         return undefined;
       });
-      if (challenge)
-        break;
+      if (challenge) break;
       await delay(100, undefined, { signal: deadline });
     }
     assert(challenge, 'Packaged HTTP server did not respond');
     assert.equal(challenge.status, 401);
-    assert.match(challenge.headers.get('WWW-Authenticate') ?? '', /^Bearer .*error="invalid_token"/);
+    assert.match(
+      challenge.headers.get('WWW-Authenticate') ?? '',
+      /^Bearer .*error="invalid_token"/,
+    );
     assert.equal((await challenge.json()).error, 'invalid_token');
     await check(url, challenge.headers.get('WWW-Authenticate'));
-  }
-  finally {
+  } finally {
     child.kill('SIGTERM');
     const kill = setTimeout(() => child.kill('SIGKILL'), 2_000);
     try {
       await closed;
-    }
-    finally {
+    } finally {
       clearTimeout(kill);
     }
   }
@@ -180,7 +203,7 @@ async function expectWebTool(url, token) {
   assert(result.tools.some(tool => tool.name === 'brave_web_search'));
 }
 
-await withPackagedServer({ BRAVE_MCP_HTTP_API_KEY: staticKey }, async (url) => {
+await withPackagedServer({ BRAVE_MCP_HTTP_API_KEY: staticKey }, async url => {
   const rejected = await toolsList(url, 'wrong-static-key');
   assert.equal(rejected.status, 401);
   await rejected.body?.cancel();
@@ -205,7 +228,11 @@ try {
     assert(challenge.includes(`resource_metadata="https://mcp.example.com${metadataPath}"`));
     const metadata = await fetch(`${url}${metadataPath}`, { signal: requestSignal() });
     assert.equal(metadata.status, 200);
-    assert.deepEqual(await metadata.json(), { resource, authorization_servers: [issuer], scopes_supported: [scope] });
+    assert.deepEqual(await metadata.json(), {
+      resource,
+      authorization_servers: [issuer],
+      scopes_supported: [scope],
+    });
 
     const forbidden = await toolsList(url, accessToken(issuer, ''));
     assert.equal(forbidden.status, 403);
@@ -214,44 +241,60 @@ try {
     await expectWebTool(url, accessToken(issuer, scope));
   });
 
-  await withPackagedServer({
-    ...introspectionEnv,
-    BRAVE_MCP_OAUTH_VERIFY_STRATEGY: 'introspect',
-  }, async (url) => {
-    await expectWebTool(url, fixtureAccessToken);
-    const rejected = await toolsList(url, fixtureRefreshToken);
-    assert.equal(rejected.status, 401);
-    assert.match(rejected.headers.get('WWW-Authenticate') ?? '', /error="invalid_token"/);
-    assert.equal((await rejected.json()).error, 'invalid_token');
-    assert.deepEqual(introspectedTokens, new Set([fixtureAccessToken, fixtureRefreshToken]));
-  });
+  await withPackagedServer(
+    {
+      ...introspectionEnv,
+      BRAVE_MCP_OAUTH_VERIFY_STRATEGY: 'introspect',
+    },
+    async url => {
+      await expectWebTool(url, fixtureAccessToken);
+      const rejected = await toolsList(url, fixtureRefreshToken);
+      assert.equal(rejected.status, 401);
+      assert.match(rejected.headers.get('WWW-Authenticate') ?? '', /error="invalid_token"/);
+      assert.equal((await rejected.json()).error, 'invalid_token');
+      assert.deepEqual(introspectedTokens, new Set([fixtureAccessToken, fixtureRefreshToken]));
+    },
+  );
 
-  await withPackagedServer({
-    ...introspectionEnv,
-    BRAVE_MCP_OAUTH_VERIFY_STRATEGY: 'jwt-introspect',
-  }, async (url) => {
-    const token = accessToken(issuer, scope, 'JWT');
-    activeJwt = token;
-    await expectWebTool(url, token);
-    assert(introspectedTokens.delete(token), 'MCP must introspect the signed JWT before accepting it');
+  await withPackagedServer(
+    {
+      ...introspectionEnv,
+      BRAVE_MCP_OAUTH_VERIFY_STRATEGY: 'jwt-introspect',
+    },
+    async url => {
+      const token = accessToken(issuer, scope, 'JWT');
+      activeJwt = token;
+      await expectWebTool(url, token);
+      assert(
+        introspectedTokens.delete(token),
+        'MCP must introspect the signed JWT before accepting it',
+      );
 
-    activeJwt = undefined;
-    const rejected = await toolsList(url, token);
-    assert.equal(rejected.status, 401);
-    assert.match(rejected.headers.get('WWW-Authenticate') ?? '', /error="invalid_token"/);
-    assert.equal((await rejected.json()).error, 'invalid_token');
-    assert(introspectedTokens.has(token), 'MCP must check the same JWT again after it becomes inactive');
+      activeJwt = undefined;
+      const rejected = await toolsList(url, token);
+      assert.equal(rejected.status, 401);
+      assert.match(rejected.headers.get('WWW-Authenticate') ?? '', /error="invalid_token"/);
+      assert.equal((await rejected.json()).error, 'invalid_token');
+      assert(
+        introspectedTokens.has(token),
+        'MCP must check the same JWT again after it becomes inactive',
+      );
 
-    const malformedToken = accessToken(issuer, scope, null);
-    activeJwt = malformedToken;
-    const malformed = await toolsList(url, malformedToken);
-    assert.equal(malformed.status, 401);
-    assert.equal((await malformed.json()).error, 'invalid_token');
-    assert(!introspectedTokens.has(malformedToken), 'MCP must reject a malformed typ before introspection');
-  });
-}
-finally {
+      const malformedToken = accessToken(issuer, scope, null);
+      activeJwt = malformedToken;
+      const malformed = await toolsList(url, malformedToken);
+      assert.equal(malformed.status, 401);
+      assert.equal((await malformed.json()).error, 'invalid_token');
+      assert(
+        !introspectedTokens.has(malformedToken),
+        'MCP must reject a malformed typ before introspection',
+      );
+    },
+  );
+} finally {
   await close(provider);
 }
 
-console.log('Packaged HTTP static bearer, OAuth JWKS, OAuth introspection, and JWT introspection smoke checks passed');
+console.log(
+  'Packaged HTTP static bearer, OAuth JWKS, OAuth introspection, and JWT introspection smoke checks passed',
+);

@@ -110,6 +110,16 @@ describe('videoSearchApp', () => {
     expect(requestDisplayMode).toHaveBeenCalledWith('pip');
     expect(container.querySelector('.video-modal-backdrop')).not.toBeNull();
     expect(container.querySelector('.video-pip-container')).toBeNull();
+
+    await act(async () => {
+      container.querySelector<HTMLElement>('.video-modal-title')!.click();
+    });
+    expect(container.querySelector('.video-modal-backdrop')).not.toBeNull();
+
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('.video-modal-dismiss')!.click();
+    });
+    expect(container.querySelector('.video-modal-backdrop')).toBeNull();
   });
 
   it('renders the PiP view when displayMode becomes pip', async () => {

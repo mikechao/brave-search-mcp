@@ -3,14 +3,23 @@
  */
 
 const ALLOWED_TAGS = new Set(['strong', 'em', 'b', 'i', 'u', 'mark', 'span', 'p', 'br']);
-const BLOCKED_TAGS = new Set(['script', 'style', 'iframe', 'object', 'embed', 'svg', 'math', 'template']);
+const BLOCKED_TAGS = new Set([
+  'script',
+  'style',
+  'iframe',
+  'object',
+  'embed',
+  'svg',
+  'math',
+  'template',
+]);
 
 const NAMED_ENTITIES: Record<string, string> = {
   amp: '&',
   lt: '<',
   gt: '>',
   quot: '"',
-  apos: '\'',
+  apos: "'",
   nbsp: ' ',
 };
 
@@ -20,15 +29,13 @@ function decodeHtmlEntities(input: string): string {
 
     if (lowered.startsWith('#x')) {
       const codePoint = Number.parseInt(lowered.slice(2), 16);
-      if (Number.isNaN(codePoint))
-        return full;
+      if (Number.isNaN(codePoint)) return full;
       return String.fromCodePoint(codePoint);
     }
 
     if (lowered.startsWith('#')) {
       const codePoint = Number.parseInt(lowered.slice(1), 10);
-      if (Number.isNaN(codePoint))
-        return full;
+      if (Number.isNaN(codePoint)) return full;
       return String.fromCodePoint(codePoint);
     }
 
@@ -41,27 +48,21 @@ function toPlainText(input: string): string {
 }
 
 function sanitizeNode(node: ChildNode, outputDoc: Document): Node[] {
-  if (node.nodeType === Node.TEXT_NODE)
-    return [outputDoc.createTextNode(node.textContent ?? '')];
+  if (node.nodeType === Node.TEXT_NODE) return [outputDoc.createTextNode(node.textContent ?? '')];
 
-  if (node.nodeType !== Node.ELEMENT_NODE)
-    return [];
+  if (node.nodeType !== Node.ELEMENT_NODE) return [];
 
   const element = node as HTMLElement;
   const tag = element.tagName.toLowerCase();
-  if (BLOCKED_TAGS.has(tag))
-    return [];
+  if (BLOCKED_TAGS.has(tag)) return [];
 
-  if (tag === 'br')
-    return [outputDoc.createElement('br')];
+  if (tag === 'br') return [outputDoc.createElement('br')];
 
   const children = Array.from(element.childNodes).flatMap(child => sanitizeNode(child, outputDoc));
-  if (!ALLOWED_TAGS.has(tag))
-    return children;
+  if (!ALLOWED_TAGS.has(tag)) return children;
 
   const sanitizedElement = outputDoc.createElement(tag);
-  for (const child of children)
-    sanitizedElement.appendChild(child);
+  for (const child of children) sanitizedElement.appendChild(child);
   return [sanitizedElement];
 }
 
@@ -88,11 +89,9 @@ function stripWithParser(html: string): string {
  * Use with dangerouslySetInnerHTML to render the result
  */
 export function sanitizeHtml(html: string | undefined | null): string {
-  if (!html)
-    return '';
+  if (!html) return '';
 
-  if (typeof DOMParser === 'undefined')
-    return toPlainText(html);
+  if (typeof DOMParser === 'undefined') return toPlainText(html);
 
   return sanitizeWithParser(html);
 }
@@ -102,11 +101,9 @@ export function sanitizeHtml(html: string | undefined | null): string {
  * Use when you don't want any HTML rendering
  */
 export function stripHtml(html: string | undefined | null): string {
-  if (!html)
-    return '';
+  if (!html) return '';
 
-  if (typeof DOMParser === 'undefined')
-    return toPlainText(html);
+  if (typeof DOMParser === 'undefined') return toPlainText(html);
 
   return stripWithParser(html);
 }

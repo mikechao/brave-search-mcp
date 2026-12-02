@@ -12,8 +12,8 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import type { BraveSearch } from 'brave-search';
 import process from 'node:process';
 import { resolveRuntimeConfig } from '../src/config-loader.js';
-import { startServer } from '../src/server-utils.js';
 import { BraveMcpServer } from '../src/server.js';
+import { startServer } from '../src/server-utils.js';
 import { createMockBraveSearch } from './mocks/index.js';
 
 const featureConfig = resolveRuntimeConfig(process.env);
@@ -25,11 +25,13 @@ function createServer(): McpServer {
   const mockBraveSearch = createMockBraveSearch();
   mockBraveSearch.llmContextSearch.mockResolvedValue({
     grounding: {
-      generic: [{
-        title: 'Test Context',
-        url: 'https://example.com/context',
-        snippets: ['{"details":[true,null]}', 'A test snippet.'],
-      }],
+      generic: [
+        {
+          title: 'Test Context',
+          url: 'https://example.com/context',
+          snippets: ['{"details":[true,null]}', 'A test snippet.'],
+        },
+      ],
     },
     sources: {},
   });
@@ -48,7 +50,7 @@ const http = process.argv.includes('--http');
 startServer(createServer, http, {
   ...featureConfig.server,
   auth: featureConfig.auth,
-}).catch((error) => {
+}).catch(error => {
   console.error('Failed to start test MCP server:', error);
   process.exit(1);
 });

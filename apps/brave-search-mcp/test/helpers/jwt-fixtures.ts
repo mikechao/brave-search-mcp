@@ -24,7 +24,9 @@ interface CreateJwtFixtureTokenOptions {
   typ?: string;
 }
 
-export async function createJwtFixtureToken(options: CreateJwtFixtureTokenOptions = {}): Promise<string> {
+export async function createJwtFixtureToken(
+  options: CreateJwtFixtureTokenOptions = {},
+): Promise<string> {
   const signingKey = await getJwtFixtureSigningKey();
   const nowInSeconds = Math.floor(Date.now() / 1000);
   const issuedAt = options.issuedAt ?? nowInSeconds;
@@ -39,16 +41,17 @@ export async function createJwtFixtureToken(options: CreateJwtFixtureTokenOption
   };
 
   const jwt = new SignJWT(jwtPayload)
-    .setProtectedHeader({ alg: 'RS256', ...(options.omitKeyId ? {} : { kid: 'test-rs256-key' }), ...(options.typ ? { typ: options.typ } : {}) })
+    .setProtectedHeader({
+      alg: 'RS256',
+      ...(options.omitKeyId ? {} : { kid: 'test-rs256-key' }),
+      ...(options.typ ? { typ: options.typ } : {}),
+    })
     .setIssuedAt(issuedAt)
     .setExpirationTime(expiresAt);
 
-  if (options.audience !== undefined)
-    jwt.setAudience(options.audience);
-  else
-    jwt.setAudience(JWT_FIXTURE_AUDIENCE);
-  if (options.issuer !== undefined)
-    jwt.setIssuer(options.issuer);
+  if (options.audience !== undefined) jwt.setAudience(options.audience);
+  else jwt.setAudience(JWT_FIXTURE_AUDIENCE);
+  if (options.issuer !== undefined) jwt.setIssuer(options.issuer);
 
   return jwt.sign(signingKey);
 }

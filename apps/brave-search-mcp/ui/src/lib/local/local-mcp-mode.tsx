@@ -22,25 +22,32 @@ export default function LocalMcpAppMode() {
     sendLog,
     requestDisplayMode,
   } = useMcpApp({ appInfo: APP_INFO });
-  const { currentResult, isLoading, loadPage } = useMcpSearchPagination(toolInputs, toolResult, callServerTool);
-  const currentData = (currentResult?._meta?.structuredContent ?? currentResult?.structuredContent) as LocalSearchData | undefined;
+  const { currentResult, isLoading, loadPage } = useMcpSearchPagination(
+    toolInputs,
+    toolResult,
+    callServerTool,
+  );
+  const currentData = (currentResult?._meta?.structuredContent ??
+    currentResult?.structuredContent) as LocalSearchData | undefined;
 
   const justification = toolInputs?.justification;
 
-  const handleLoadPage = useCallback(async (offset: number) => {
-    if (!currentData)
-      return;
+  const handleLoadPage = useCallback(
+    async (offset: number) => {
+      if (!currentData) return;
 
-    await loadPage({
-      name: TOOL_NAMES.local,
-      arguments: {
-        query: currentData.query,
-        count: currentData.pageSize ?? currentData.count ?? 10,
-        offset,
-        ...(typeof justification === 'string' ? { justification } : {}),
-      },
-    });
-  }, [currentData, justification, loadPage]);
+      await loadPage({
+        name: TOOL_NAMES.local,
+        arguments: {
+          query: currentData.query,
+          count: currentData.pageSize ?? currentData.count ?? 10,
+          offset,
+          ...(typeof justification === 'string' ? { justification } : {}),
+        },
+      });
+    },
+    [currentData, justification, loadPage],
+  );
 
   if (error) {
     return (
@@ -50,8 +57,7 @@ export default function LocalMcpAppMode() {
       </div>
     );
   }
-  if (!app)
-    return <div className="loading">Connecting...</div>;
+  if (!app) return <div className="loading">Connecting...</div>;
 
   const props: WidgetProps = {
     toolInputs,

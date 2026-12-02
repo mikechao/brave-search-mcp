@@ -3,7 +3,7 @@ import type { HttpHandlerOptions } from './http-handler.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import process from 'node:process';
 import { serve } from '@hono/node-server';
-import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import { StdioServerTransport, serveStdio } from '@modelcontextprotocol/server/stdio';
 import { runWithCallerIdentity } from './auth/identity-context.js';
 import { createHttpHandler } from './http-handler.js';
 
@@ -12,8 +12,7 @@ export type StartServerOptions = HttpHandlerOptions;
 class CallerContextStdioTransport extends StdioServerTransport {
   override start(): Promise<void> {
     // Stdin emits from outside the caller context in which the server starts.
-    if (this.onmessage)
-      this.onmessage = AsyncLocalStorage.bind(this.onmessage);
+    if (this.onmessage) this.onmessage = AsyncLocalStorage.bind(this.onmessage);
     return super.start();
   }
 }
@@ -33,12 +32,10 @@ export async function startServer(
   try {
     if (isHttp) {
       await startStreamableHttpServer(createServer, options);
-    }
-    else {
+    } else {
       await startStdioServer(createServer, options);
     }
-  }
-  catch (e) {
+  } catch (e) {
     console.error(e);
     process.exit(1);
   }
@@ -86,31 +83,35 @@ export async function startStreamableHttpServer(
   const hostname = process.env.HOST ?? '0.0.0.0';
   if (!options?.allowedHosts?.length && (hostname === '0.0.0.0' || hostname === '::')) {
     console.warn(
-      `Warning: Server is binding to ${hostname} without DNS rebinding protection. `
-      + 'Consider setting ALLOWED_HOSTS to restrict allowed hosts, '
-      + 'or use authentication to protect your server.',
+      `Warning: Server is binding to ${hostname} without DNS rebinding protection. ` +
+        'Consider setting ALLOWED_HOSTS to restrict allowed hosts, ' +
+        'or use authentication to protect your server.',
     );
   }
 
   const handler = await createHttpHandler(createServer, options, hostname);
 
   let resolveServerStarted!: () => void;
-  const promise = new Promise<void>((resolve) => {
+  const promise = new Promise<void>(resolve => {
     resolveServerStarted = resolve;
   });
 
-  const httpServer = serve({
-    fetch: handler.fetch,
-    port,
-    hostname,
-  }, () => {
-    console.log(`Server listening on http://${hostname}:${port}/mcp`);
-    resolveServerStarted();
-  });
+  const httpServer = serve(
+    {
+      fetch: handler.fetch,
+      port,
+      hostname,
+    },
+    () => {
+      console.log(`Server listening on http://${hostname}:${port}/mcp`);
+      resolveServerStarted();
+    },
+  );
 
   const shutdown = () => {
     console.log('\nShutting down...');
-    void handler.close()
+    void handler
+      .close()
       .catch(error => console.error('MCP shutdown error:', error))
       .finally(() => httpServer.close(() => process.exit(0)));
   };

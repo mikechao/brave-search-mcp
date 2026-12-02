@@ -43,15 +43,14 @@ async function normalizeBlobForModel(blob: Blob): Promise<{ blob: Blob; mimeType
       throw new Error('Failed to create canvas context for image normalization');
     }
     ctx.drawImage(bitmap, 0, 0);
-    const normalizedBlob = await new Promise<Blob | null>((resolve) => {
+    const normalizedBlob = await new Promise<Blob | null>(resolve => {
       canvas.toBlob(resolve, 'image/png');
     });
     if (!normalizedBlob) {
       throw new Error('Failed to convert image to PNG for model context');
     }
     return { blob: normalizedBlob, mimeType: 'image/png' };
-  }
-  finally {
+  } finally {
     bitmap.close();
   }
 }
@@ -74,90 +73,94 @@ export default function ImageMcpAppMode() {
   const imageContentCacheRef = useRef<Record<string, { data: string; mimeType: string }>>({});
   const contextUpdateSequenceRef = useRef(0);
 
-  const handleContextChange = useCallback(async (images: ContextImage[]) => {
-    if (!app)
-      return;
-    const sequence = ++contextUpdateSequenceRef.current;
+  const handleContextChange = useCallback(
+    async (images: ContextImage[]) => {
+      if (!app) return;
+      const sequence = ++contextUpdateSequenceRef.current;
 
-    const contentText = images.length > 0
-      ? images
-          .map((image, idx) => (
-            `${idx + 1}: Title: ${image.title}\n`
-            + `Source: ${image.source}\n`
-            + `Page URL: ${image.pageUrl}\n`
-            + `Image URL: ${image.imageUrl}\n`
-            + `Confidence: ${image.confidence ?? 'N/A'}\n`
-            + `Width: ${image.width ?? 'N/A'}\n`
-            + `Height: ${image.height ?? 'N/A'}`
-          ))
-          .join('\n\n')
-      : 'No images selected.';
-    const textOnlyContent: ContentBlock[] = [{ type: 'text', text: contentText }];
-    const contentWithImages: ContentBlock[] = [...textOnlyContent];
+      const contentText =
+        images.length > 0
+          ? images
+              .map(
+                (image, idx) =>
+                  `${idx + 1}: Title: ${image.title}\n` +
+                  `Source: ${image.source}\n` +
+                  `Page URL: ${image.pageUrl}\n` +
+                  `Image URL: ${image.imageUrl}\n` +
+                  `Confidence: ${image.confidence ?? 'N/A'}\n` +
+                  `Width: ${image.width ?? 'N/A'}\n` +
+                  `Height: ${image.height ?? 'N/A'}`,
+              )
+              .join('\n\n')
+          : 'No images selected.';
+      const textOnlyContent: ContentBlock[] = [{ type: 'text', text: contentText }];
+      const contentWithImages: ContentBlock[] = [...textOnlyContent];
 
-    if (images.length > 0) {
-      const imageBlocks = await Promise.all(images.map(async (image) => {
-        const cached = imageContentCacheRef.current[image.imageUrl];
-        if (cached) {
-          return {
-            type: 'image',
-            data: cached.data,
-            mimeType: cached.mimeType,
-          } as const;
+      if (images.length > 0) {
+        const imageBlocks = await Promise.all(
+          images.map(async image => {
+            const cached = imageContentCacheRef.current[image.imageUrl];
+            if (cached) {
+              return {
+                type: 'image',
+                data: cached.data,
+                mimeType: cached.mimeType,
+              } as const;
+            }
+
+            try {
+              const response = await fetch(image.imageUrl);
+              if (!response.ok) {
+                throw new Error(`Image download failed with status ${response.status}`);
+              }
+              const rawBlob = await response.blob();
+              const { blob, mimeType } = await normalizeBlobForModel(rawBlob);
+              const data = await blobToBase64(blob);
+              imageContentCacheRef.current[image.imageUrl] = { data, mimeType };
+              return {
+                type: 'image',
+                data,
+                mimeType,
+              } as const;
+            } catch (err) {
+              console.warn(`Failed to include image in MCP model context: ${image.imageUrl}`, err);
+              return null;
+            }
+          }),
+        );
+
+        // Ignore stale async completions from older selection states.
+        if (sequence !== contextUpdateSequenceRef.current) {
+          return;
         }
 
-        try {
-          const response = await fetch(image.imageUrl);
-          if (!response.ok) {
-            throw new Error(`Image download failed with status ${response.status}`);
+        for (const block of imageBlocks) {
+          if (block) {
+            contentWithImages.push(block);
           }
-          const rawBlob = await response.blob();
-          const { blob, mimeType } = await normalizeBlobForModel(rawBlob);
-          const data = await blobToBase64(blob);
-          imageContentCacheRef.current[image.imageUrl] = { data, mimeType };
-          return {
-            type: 'image',
-            data,
-            mimeType,
-          } as const;
-        }
-        catch (err) {
-          console.warn(
-            `Failed to include image in MCP model context: ${image.imageUrl}`,
-            err,
-          );
-          return null;
-        }
-      }));
-
-      // Ignore stale async completions from older selection states.
-      if (sequence !== contextUpdateSequenceRef.current) {
-        return;
-      }
-
-      for (const block of imageBlocks) {
-        if (block) {
-          contentWithImages.push(block);
         }
       }
-    }
 
-    try {
-      await app.updateModelContext({
-        content: contentWithImages,
-      });
-    }
-    catch (err) {
-      console.warn('Host rejected image context payload, falling back to text-only context.', err);
-      await app.updateModelContext({
-        content: textOnlyContent,
-      });
-    }
+      try {
+        await app.updateModelContext({
+          content: contentWithImages,
+        });
+      } catch (err) {
+        console.warn(
+          'Host rejected image context payload, falling back to text-only context.',
+          err,
+        );
+        await app.updateModelContext({
+          content: textOnlyContent,
+        });
+      }
 
-    if (sequence === contextUpdateSequenceRef.current) {
-      setContextImages(images);
-    }
-  }, [app]);
+      if (sequence === contextUpdateSequenceRef.current) {
+        setContextImages(images);
+      }
+    },
+    [app],
+  );
 
   if (error) {
     return (
@@ -167,8 +170,7 @@ export default function ImageMcpAppMode() {
       </div>
     );
   }
-  if (!app)
-    return <div className="loading">Connecting...</div>;
+  if (!app) return <div className="loading">Connecting...</div>;
 
   const props: WidgetProps = {
     toolInputs,

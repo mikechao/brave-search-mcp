@@ -7,7 +7,11 @@ import type { ContextArticle, NewsSearchData } from './types';
 import { useCallback, useState } from 'react';
 import { TOOL_NAMES } from '#tool-catalog';
 import { useOpenAiAppTheme } from '../../hooks/useAppTheme';
-import { extractToolStructuredContent, useChatGptBridge, useChatGptSearchData } from '../../hooks/useChatGptBridge';
+import {
+  extractToolStructuredContent,
+  useChatGptBridge,
+  useChatGptSearchData,
+} from '../../hooks/useChatGptBridge';
 import NewsSearchApp from './NewsSearchApp';
 
 /**
@@ -41,51 +45,54 @@ export default function NewsChatGPTMode() {
   });
 
   // Pagination handler - calls the news search tool with new offset
-  const handleLoadPage = useCallback(async (offset: number) => {
-    if (!currentData)
-      return;
+  const handleLoadPage = useCallback(
+    async (offset: number) => {
+      if (!currentData) return;
 
-    setIsLoading(true);
-    try {
-      const result = await callTool(TOOL_NAMES.news, {
-        query: currentData.query,
-        count: currentData.pageSize ?? currentData.count ?? 10,
-        offset,
-        ...(typeof justification === 'string' ? { justification } : {}),
-        ...(typeof freshness === 'string' ? { freshness } : {}),
-      });
-      const newData = extractToolStructuredContent<NewsSearchData>(result);
+      setIsLoading(true);
+      try {
+        const result = await callTool(TOOL_NAMES.news, {
+          query: currentData.query,
+          count: currentData.pageSize ?? currentData.count ?? 10,
+          offset,
+          ...(typeof justification === 'string' ? { justification } : {}),
+          ...(typeof freshness === 'string' ? { freshness } : {}),
+        });
+        const newData = extractToolStructuredContent<NewsSearchData>(result);
 
-      if (newData) {
-        setPagedOutput(newData);
+        if (newData) {
+          setPagedOutput(newData);
+        }
+      } catch (err) {
+        console.error('Failed to load page:', err);
+      } finally {
+        setIsLoading(false);
       }
-    }
-    catch (err) {
-      console.error('Failed to load page:', err);
-    }
-    finally {
-      setIsLoading(false);
-    }
-  }, [callTool, currentData, freshness, justification, setIsLoading, setPagedOutput]);
+    },
+    [callTool, currentData, freshness, justification, setIsLoading, setPagedOutput],
+  );
 
   // Context selection handler - updates widgetState for model access
-  const handleContextChange = useCallback((articles: ContextArticle[]) => {
-    setContextArticles(articles);
+  const handleContextChange = useCallback(
+    (articles: ContextArticle[]) => {
+      setContextArticles(articles);
 
-    // Expose selected articles to the model via widgetState
-    setWidgetState({
-      modelContent: {
-        selectedArticles: articles.map((a, idx) => ({
-          index: idx + 1,
-          title: a.title,
-          source: a.source,
-          age: a.age,
-          url: a.url,
-        })),
-        count: articles.length,
-      },
-    });
-  }, [setWidgetState]);
+      // Expose selected articles to the model via widgetState
+      setWidgetState({
+        modelContent: {
+          selectedArticles: articles.map((a, idx) => ({
+            index: idx + 1,
+            title: a.title,
+            source: a.source,
+            age: a.age,
+            url: a.url,
+          })),
+          count: articles.length,
+        },
+      });
+    },
+    [setWidgetState],
+  );
 
   // Derive initial loading state: tool invoked (has input) but no result yet
   const hasData = Boolean(currentData);

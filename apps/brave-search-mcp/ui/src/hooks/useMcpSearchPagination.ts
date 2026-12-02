@@ -27,22 +27,27 @@ export function useMcpSearchPagination(
     });
   }
 
-  const loadPage = useCallback(async (request: Parameters<CallServerTool>[0]) => {
-    setPagination(current => current.search === search ? { ...current, isLoading: true } : current);
-    try {
-      const page = await callServerTool(request);
-      setPagination(current => current.search === search ? { ...current, page } : current);
-    }
-    catch (error) {
-      console.error('Failed to load page:', error);
-    }
-    finally {
-      setPagination(current => current.search === search ? { ...current, isLoading: false } : current);
-    }
-  }, [callServerTool, search]);
+  const loadPage = useCallback(
+    async (request: Parameters<CallServerTool>[0]) => {
+      setPagination(current =>
+        current.search === search ? { ...current, isLoading: true } : current,
+      );
+      try {
+        const page = await callServerTool(request);
+        setPagination(current => (current.search === search ? { ...current, page } : current));
+      } catch (error) {
+        console.error('Failed to load page:', error);
+      } finally {
+        setPagination(current =>
+          current.search === search ? { ...current, isLoading: false } : current,
+        );
+      }
+    },
+    [callServerTool, search],
+  );
 
   return {
-    currentResult: pagination.awaitingResult ? null : pagination.page ?? toolResult,
+    currentResult: pagination.awaitingResult ? null : (pagination.page ?? toolResult),
     isLoading: pagination.isLoading ?? false,
     loadPage,
   };

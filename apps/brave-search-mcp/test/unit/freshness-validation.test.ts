@@ -66,10 +66,12 @@ describe('freshness date validation', () => {
 
     it('exposes optional justification on the public schema shape', () => {
       expect(tool.inputSchema.shape.justification.description).toContain('audit logging');
-      expect(tool.inputSchema.safeParse({
-        query: 'test',
-        justification: 'User requested verification',
-      }).success).toBe(true);
+      expect(
+        tool.inputSchema.safeParse({
+          query: 'test',
+          justification: 'User requested verification',
+        }).success,
+      ).toBe(true);
     });
 
     it('rejects invalid month (returns NaN) with exactly one error', () => {
@@ -200,10 +202,12 @@ describe('freshness date validation', () => {
     });
 
     it('accepts optional justification', () => {
-      expect(tool.inputSchema.safeParse({
-        query: 'test',
-        justification: 'Need recent reporting',
-      }).success).toBe(true);
+      expect(
+        tool.inputSchema.safeParse({
+          query: 'test',
+          justification: 'Need recent reporting',
+        }).success,
+      ).toBe(true);
     });
   });
 
@@ -254,36 +258,53 @@ describe('freshness date validation', () => {
     });
 
     it('accepts optional justification', () => {
-      expect(tool.inputSchema.safeParse({
-        query: 'test',
-        justification: 'Find a tutorial video',
-      }).success).toBe(true);
+      expect(
+        tool.inputSchema.safeParse({
+          query: 'test',
+          justification: 'Find a tutorial video',
+        }).success,
+      ).toBe(true);
     });
   });
 
   describe('other tool schemas', () => {
     it('adds optional justification to image search', () => {
       const tool = new BraveImageSearchTool(createLogStub(), null as unknown as BraveSearch, false);
-      expect(tool.inputSchema.safeParse({
-        query: 'diagram',
-        justification: 'Need an image reference',
-      }).success).toBe(true);
+      expect(
+        tool.inputSchema.safeParse({
+          query: 'diagram',
+          justification: 'Need an image reference',
+        }).success,
+      ).toBe(true);
     });
 
     it('adds optional justification to local search', () => {
-      const tool = new BraveLocalSearchTool(createLogStub(), null as unknown as BraveSearch, createFallbackStub(), false);
-      expect(tool.inputSchema.safeParse({
-        query: 'restaurant near union square',
-        justification: 'Find nearby dinner options',
-      }).success).toBe(true);
+      const tool = new BraveLocalSearchTool(
+        createLogStub(),
+        null as unknown as BraveSearch,
+        createFallbackStub(),
+        false,
+      );
+      expect(
+        tool.inputSchema.safeParse({
+          query: 'restaurant near union square',
+          justification: 'Find nearby dinner options',
+        }).success,
+      ).toBe(true);
     });
 
     it('adds optional justification to llm context search', () => {
-      const tool = new BraveLLMContextSearchTool(createLogStub(), null as unknown as BraveSearch, false);
-      expect(tool.inputSchema.safeParse({
-        query: 'summarize this page',
-        justification: 'Need page context for analysis',
-      }).success).toBe(true);
+      const tool = new BraveLLMContextSearchTool(
+        createLogStub(),
+        null as unknown as BraveSearch,
+        false,
+      );
+      expect(
+        tool.inputSchema.safeParse({
+          query: 'summarize this page',
+          justification: 'Need page context for analysis',
+        }).success,
+      ).toBe(true);
     });
   });
 });

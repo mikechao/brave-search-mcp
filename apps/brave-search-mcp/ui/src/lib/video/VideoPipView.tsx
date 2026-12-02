@@ -10,12 +10,12 @@ interface VideoPipViewProps {
 }
 
 export function VideoPipView({ video }: VideoPipViewProps) {
-  if (!video.embedId || !video.embedType)
-    return null;
+  if (!video.embedId || !video.embedType) return null;
 
-  const embedUrl = video.embedType === 'youtube'
-    ? `https://www.youtube.com/embed/${video.embedId}?autoplay=1`
-    : `https://player.vimeo.com/video/${video.embedId}?autoplay=1`;
+  const embedUrl =
+    video.embedType === 'youtube'
+      ? `https://www.youtube.com/embed/${video.embedId}?autoplay=1`
+      : `https://player.vimeo.com/video/${video.embedId}?autoplay=1`;
 
   return (
     <div className="video-pip-container">

@@ -23,8 +23,7 @@ export function useAppTheme(overrideTheme?: AppTheme) {
     applySystemTheme();
 
     const media = window.matchMedia?.(DARK_MEDIA_QUERY);
-    if (!media)
-      return;
+    if (!media) return;
 
     const handleChange = () => applySystemTheme();
     if (media.addEventListener) {

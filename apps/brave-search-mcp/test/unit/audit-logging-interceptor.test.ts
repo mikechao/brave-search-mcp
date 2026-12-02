@@ -1,4 +1,7 @@
-import type { ToolAfterInterceptorContext, ToolInterceptorContext } from '../../src/tools/tool-helpers.js';
+import type {
+  ToolAfterInterceptorContext,
+  ToolInterceptorContext,
+} from '../../src/tools/tool-helpers.js';
 import process from 'node:process';
 import { describe, expect, it, vi } from 'vitest';
 import { AuditLoggingInterceptor } from '../../src/tools/AuditLoggingInterceptor.js';
@@ -21,7 +24,9 @@ function makeAfterContext(
   return {
     ...overrides,
     toolName: 'test_tool',
-    input: overrides.input ?? Object.freeze({ query: 'secret plan', justification: 'Investigate customer issue' }),
+    input:
+      overrides.input ??
+      Object.freeze({ query: 'secret plan', justification: 'Investigate customer issue' }),
     isFallback: overrides.isFallback ?? false,
     startedAtMs: overrides.startedAtMs ?? 1000,
     endedAtMs: overrides.endedAtMs ?? 1012,
@@ -35,7 +40,11 @@ function makeAfterContext(
 
 describe('auditLoggingInterceptor', () => {
   it('hashes query and justification by default on success', async () => {
-    const interceptor = new AuditLoggingInterceptor({ auditLoggingEnabled: true, logRawInputs: false, requireJustification: false });
+    const interceptor = new AuditLoggingInterceptor({
+      auditLoggingEnabled: true,
+      logRawInputs: false,
+      requireJustification: false,
+    });
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
 
     await interceptor.after(makeAfterContext());
@@ -65,12 +74,18 @@ describe('auditLoggingInterceptor', () => {
   });
 
   it('emits raw text when raw logging is enabled', async () => {
-    const interceptor = new AuditLoggingInterceptor({ auditLoggingEnabled: true, logRawInputs: true, requireJustification: false });
+    const interceptor = new AuditLoggingInterceptor({
+      auditLoggingEnabled: true,
+      logRawInputs: true,
+      requireJustification: false,
+    });
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
 
-    await interceptor.after(makeAfterContext({
-      input: Object.freeze({ query: 'visible text', justification: 'Allowed for debugging' }),
-    }));
+    await interceptor.after(
+      makeAfterContext({
+        input: Object.freeze({ query: 'visible text', justification: 'Allowed for debugging' }),
+      }),
+    );
 
     const event = JSON.parse(String(stderrSpy.mock.calls[0][0]));
     expect(event.query).toBe('visible text');
@@ -81,7 +96,11 @@ describe('auditLoggingInterceptor', () => {
   });
 
   it('denies missing justification when enforcement is enabled', async () => {
-    const interceptor = new AuditLoggingInterceptor({ auditLoggingEnabled: false, logRawInputs: false, requireJustification: true });
+    const interceptor = new AuditLoggingInterceptor({
+      auditLoggingEnabled: false,
+      logRawInputs: false,
+      requireJustification: true,
+    });
 
     await expect(interceptor.before(makeBeforeContext({ query: 'hello' }))).resolves.toEqual({
       allow: false,
@@ -91,14 +110,20 @@ describe('auditLoggingInterceptor', () => {
   });
 
   it('records deny reason and code from the shared after context', async () => {
-    const interceptor = new AuditLoggingInterceptor({ auditLoggingEnabled: true, logRawInputs: false, requireJustification: false });
+    const interceptor = new AuditLoggingInterceptor({
+      auditLoggingEnabled: true,
+      logRawInputs: false,
+      requireJustification: false,
+    });
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
 
-    await interceptor.after(makeAfterContext({
-      outcome: 'denied',
-      denyCode: 'RATE_LIMITED',
-      denyReason: 'Request limit of 1 exceeded.',
-    }));
+    await interceptor.after(
+      makeAfterContext({
+        outcome: 'denied',
+        denyCode: 'RATE_LIMITED',
+        denyReason: 'Request limit of 1 exceeded.',
+      }),
+    );
 
     const event = JSON.parse(String(stderrSpy.mock.calls[0][0]));
     expect(event.outcome).toBe('denied');
@@ -108,13 +133,23 @@ describe('auditLoggingInterceptor', () => {
   });
 
   it('records fallback metadata', async () => {
-    const interceptor = new AuditLoggingInterceptor({ auditLoggingEnabled: true, logRawInputs: false, requireJustification: false });
+    const interceptor = new AuditLoggingInterceptor({
+      auditLoggingEnabled: true,
+      logRawInputs: false,
+      requireJustification: false,
+    });
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
 
-    await interceptor.after(makeAfterContext({
-      isFallback: true,
-      input: Object.freeze({ query: 'fallback search', justification: 'Why', url: 'https://example.com/page' }),
-    }));
+    await interceptor.after(
+      makeAfterContext({
+        isFallback: true,
+        input: Object.freeze({
+          query: 'fallback search',
+          justification: 'Why',
+          url: 'https://example.com/page',
+        }),
+      }),
+    );
 
     const event = JSON.parse(String(stderrSpy.mock.calls[0][0]));
     expect(event.isFallback).toBe(true);
@@ -124,12 +159,21 @@ describe('auditLoggingInterceptor', () => {
   });
 
   it('records url-only requests used by llm context search', async () => {
-    const interceptor = new AuditLoggingInterceptor({ auditLoggingEnabled: true, logRawInputs: false, requireJustification: false });
+    const interceptor = new AuditLoggingInterceptor({
+      auditLoggingEnabled: true,
+      logRawInputs: false,
+      requireJustification: false,
+    });
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
 
-    await interceptor.after(makeAfterContext({
-      input: Object.freeze({ url: 'https://example.com/doc', justification: 'Read a specific page' }),
-    }));
+    await interceptor.after(
+      makeAfterContext({
+        input: Object.freeze({
+          url: 'https://example.com/doc',
+          justification: 'Read a specific page',
+        }),
+      }),
+    );
 
     const event = JSON.parse(String(stderrSpy.mock.calls[0][0]));
     expect(event.hasQuery).toBe(false);
@@ -138,38 +182,52 @@ describe('auditLoggingInterceptor', () => {
     stderrSpy.mockRestore();
   });
 
-  it.each([false, true])('records raw error text only when enabled (logRawInputs: %s)', async (logRawInputs) => {
-    const interceptor = new AuditLoggingInterceptor({ auditLoggingEnabled: true, logRawInputs, requireJustification: false });
-    const stderrSpy = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  it.each([false, true])(
+    'records raw error text only when enabled (logRawInputs: %s)',
+    async logRawInputs => {
+      const interceptor = new AuditLoggingInterceptor({
+        auditLoggingEnabled: true,
+        logRawInputs,
+        requireJustification: false,
+      });
+      const stderrSpy = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
 
-    await interceptor.after(makeAfterContext({
-      outcome: 'error',
-      input: Object.freeze({ query: 'private search' }),
-      errorMessage: 'Provider rejected private search',
-    }));
+      await interceptor.after(
+        makeAfterContext({
+          outcome: 'error',
+          input: Object.freeze({ query: 'private search' }),
+          errorMessage: 'Provider rejected private search',
+        }),
+      );
 
-    const event = JSON.parse(String(stderrSpy.mock.calls[0][0]));
-    expect(event.outcome).toBe('error');
-    expect(event.errorCode).toBe('TOOL_EXECUTION_ERROR');
-    if (logRawInputs) {
-      expect(event.errorMessage).toBe('Provider rejected private search');
-    }
-    else {
-      expect(event).not.toHaveProperty('errorMessage');
-      expect(String(stderrSpy.mock.calls[0][0])).not.toContain('private search');
-    }
-    stderrSpy.mockRestore();
-  });
+      const event = JSON.parse(String(stderrSpy.mock.calls[0][0]));
+      expect(event.outcome).toBe('error');
+      expect(event.errorCode).toBe('TOOL_EXECUTION_ERROR');
+      if (logRawInputs) {
+        expect(event.errorMessage).toBe('Provider rejected private search');
+      } else {
+        expect(event).not.toHaveProperty('errorMessage');
+        expect(String(stderrSpy.mock.calls[0][0])).not.toContain('private search');
+      }
+      stderrSpy.mockRestore();
+    },
+  );
 
   it('records caller identity metadata when provided', async () => {
-    const interceptor = new AuditLoggingInterceptor({ auditLoggingEnabled: true, logRawInputs: false, requireJustification: false });
+    const interceptor = new AuditLoggingInterceptor({
+      auditLoggingEnabled: true,
+      logRawInputs: false,
+      requireJustification: false,
+    });
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
 
-    await interceptor.after(makeAfterContext({
-      transport: 'http',
-      authSource: 'http-api-key',
-      callerId: 'tenant-42',
-    }));
+    await interceptor.after(
+      makeAfterContext({
+        transport: 'http',
+        authSource: 'http-api-key',
+        callerId: 'tenant-42',
+      }),
+    );
 
     const event = JSON.parse(String(stderrSpy.mock.calls[0][0]));
     expect(event.transport).toBe('http');
@@ -179,15 +237,21 @@ describe('auditLoggingInterceptor', () => {
   });
 
   it('marks blank justification as not provided while preserving the original field data', async () => {
-    const interceptor = new AuditLoggingInterceptor({ auditLoggingEnabled: true, logRawInputs: true, requireJustification: false });
+    const interceptor = new AuditLoggingInterceptor({
+      auditLoggingEnabled: true,
+      logRawInputs: true,
+      requireJustification: false,
+    });
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
 
-    await interceptor.after(makeAfterContext({
-      outcome: 'denied',
-      denyCode: 'JUSTIFICATION_REQUIRED',
-      denyReason: 'A non-empty justification is required',
-      input: Object.freeze({ query: 'visible text', justification: '' }),
-    }));
+    await interceptor.after(
+      makeAfterContext({
+        outcome: 'denied',
+        denyCode: 'JUSTIFICATION_REQUIRED',
+        denyReason: 'A non-empty justification is required',
+        input: Object.freeze({ query: 'visible text', justification: '' }),
+      }),
+    );
 
     const event = JSON.parse(String(stderrSpy.mock.calls[0][0]));
     expect(event.justificationProvided).toBe(false);
@@ -197,7 +261,11 @@ describe('auditLoggingInterceptor', () => {
   });
 
   it('emits nothing in after() when auditLoggingEnabled is false', async () => {
-    const interceptor = new AuditLoggingInterceptor({ auditLoggingEnabled: false, logRawInputs: false, requireJustification: false });
+    const interceptor = new AuditLoggingInterceptor({
+      auditLoggingEnabled: false,
+      logRawInputs: false,
+      requireJustification: false,
+    });
     const stderrSpy = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
 
     await interceptor.after(makeAfterContext());

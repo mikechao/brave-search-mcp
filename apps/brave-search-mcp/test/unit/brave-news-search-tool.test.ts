@@ -3,7 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { TOOL_NAMES } from '../../src/tool-catalog.js';
 import { BraveNewsSearchTool } from '../../src/tools/BraveNewsSearchTool.js';
 import { createMockBraveSearch } from '../mocks/index.js';
-import { getFirstTextContent, getMetaStructuredContent, getStructuredContent } from './tool-result-helpers.js';
+import {
+  getFirstTextContent,
+  getMetaStructuredContent,
+  getStructuredContent,
+} from './tool-result-helpers.js';
 
 interface NewsStructuredContent {
   query: string;
@@ -168,9 +172,7 @@ describe('braveNewsSearchTool', () => {
       moreResultsAvailable: false,
       items: [],
     });
-    expect(log).toHaveBeenCalledWith(
-      'No news results found for "none"',
-    );
+    expect(log).toHaveBeenCalledWith('No news results found for "none"');
   });
 
   it('returns structured error payload in UI mode when execute catches', async () => {
@@ -260,7 +262,11 @@ describe('braveNewsSearchTool', () => {
     const result = await tool.executeCore({ query: 'test', count: 10, offset: 0 });
     const { items } = getStructuredContent<NewsStructuredContent>(result);
     const titles = items.map(item => item.title);
-    expect(titles.slice(0, 3)).toEqual(['Valid recent date', 'Valid middle date', 'Valid old date']);
+    expect(titles.slice(0, 3)).toEqual([
+      'Valid recent date',
+      'Valid middle date',
+      'Valid old date',
+    ]);
     expect(titles.slice(3)).toEqual(expect.arrayContaining(['Invalid date', 'Empty pageAge']));
   });
 });

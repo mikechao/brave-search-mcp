@@ -11,7 +11,7 @@ Run commands from the repo root unless noted.
 - `pnpm install` installs workspace dependencies.
 - `pnpm run dev` runs package dev tasks via Turbo.
 - `pnpm run build` builds all packages via Turbo.
-- `pnpm run lint` runs ESLint with auto-fix.
+- `pnpm run lint` runs Biome with safe fixes and formatting.
 - `pnpm run check` runs lint (no fix) and TypeScript checks.
 - `pnpm run test` runs the app workspace's default Vitest suite from the repo root.
 - `pnpm run clean` removes build outputs.
@@ -20,7 +20,7 @@ Run commands from the repo root unless noted.
 
 ## Coding Style & Naming Conventions
 - TypeScript + ESM across packages.
-- ESLint uses `@antfu/eslint-config` with 2-space indentation, semicolons, and single quotes.
+- The root `biome.json` configures linting and formatting with 2-space indentation, semicolons, and single quotes.
 - Match existing naming patterns in each folder (e.g., PascalCase tool classes under `src/tools/`).
 
 ## Testing Guidelines

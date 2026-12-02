@@ -14,6 +14,7 @@
     "changeset:version": "changeset version && node apps/brave-search-mcp/scripts/sync-manifest-version.js"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.9",
     "@changesets/cli": "3.1.0",
     "husky": "^8.0.3",
     "turbo": "^2.9.14"

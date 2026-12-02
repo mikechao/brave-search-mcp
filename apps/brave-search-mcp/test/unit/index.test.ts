@@ -9,9 +9,9 @@ const mockState = vi.hoisted(() => {
   };
 });
 
-vi.mock(import('../../src/config-loader.js'), async (importOriginal) => {
+vi.mock(import('../../src/config-loader.js'), async importOriginal => {
   return {
-    ...await importOriginal(),
+    ...(await importOriginal()),
     resolveRuntimeConfig: mockState.resolveRuntimeConfigMock,
   };
 });
@@ -54,7 +54,13 @@ describe('index entrypoint', () => {
 
     mockState.resolveRuntimeConfigMock.mockReturnValue(createFeatureConfig());
     mockState.startServerMock.mockResolvedValue(undefined);
-    mockState.braveMcpServerMock.mockImplementation(function (this: { serverInstance: McpServer }, apiKey: string, isUI: boolean, _braveSearch: unknown, featureConfig: unknown) {
+    mockState.braveMcpServerMock.mockImplementation(function (
+      this: { serverInstance: McpServer },
+      apiKey: string,
+      isUI: boolean,
+      _braveSearch: unknown,
+      featureConfig: unknown,
+    ) {
       this.serverInstance = { apiKey, isUI, featureConfig } as unknown as McpServer;
     });
   });
@@ -75,12 +81,14 @@ describe('index entrypoint', () => {
       server: { allowedHosts: ['localhost'], allowedOrigins: ['browser.example.com'] },
     };
     mockState.resolveRuntimeConfigMock.mockReturnValue(featureConfig);
-    mockState.startServerMock.mockImplementation((createServer: () => McpServer, isHttp: boolean, options: typeof capturedOptions) => {
-      capturedCreateServer = createServer;
-      capturedHttpFlag = isHttp;
-      capturedOptions = options;
-      return Promise.resolve();
-    });
+    mockState.startServerMock.mockImplementation(
+      (createServer: () => McpServer, isHttp: boolean, options: typeof capturedOptions) => {
+        capturedCreateServer = createServer;
+        capturedHttpFlag = isHttp;
+        capturedOptions = options;
+        return Promise.resolve();
+      },
+    );
     process.argv = ['node', 'index.js', '--http', '--ui'];
     vi.stubEnv('BRAVE_MCP_UI', 'false');
 
@@ -93,7 +101,12 @@ describe('index entrypoint', () => {
     expect(capturedCreateServer).toBeTypeOf('function');
 
     const serverInstance = capturedCreateServer!();
-    expect(mockState.braveMcpServerMock).toHaveBeenCalledWith('test-api-key', true, undefined, featureConfig);
+    expect(mockState.braveMcpServerMock).toHaveBeenCalledWith(
+      'test-api-key',
+      true,
+      undefined,
+      featureConfig,
+    );
     expect(serverInstance).toEqual({
       apiKey: 'test-api-key',
       isUI: true,
@@ -113,7 +126,12 @@ describe('index entrypoint', () => {
 
     await importIndexModule();
 
-    expect(mockState.braveMcpServerMock).toHaveBeenCalledWith('test-api-key', expected, undefined, createFeatureConfig());
+    expect(mockState.braveMcpServerMock).toHaveBeenCalledWith(
+      'test-api-key',
+      expected,
+      undefined,
+      createFeatureConfig(),
+    );
   });
 
   it('logs and exits when BRAVE_API_KEY is missing', async () => {
@@ -123,7 +141,9 @@ describe('index entrypoint', () => {
 
     await importIndexModule();
 
-    expect(consoleErrorSpy).toHaveBeenCalledWith('Error: BRAVE_API_KEY environment variable is required');
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      'Error: BRAVE_API_KEY environment variable is required',
+    );
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(mockState.startServerMock).not.toHaveBeenCalled();
     expect(mockState.braveMcpServerMock).not.toHaveBeenCalled();
@@ -138,7 +158,9 @@ describe('index entrypoint', () => {
 
     await importIndexModule();
 
-    expect(consoleErrorSpy).toHaveBeenCalledWith('Config error: BRAVE_MCP_OAUTH_RESOURCE_URL must not be empty');
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      'Config error: BRAVE_MCP_OAUTH_RESOURCE_URL must not be empty',
+    );
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(mockState.startServerMock).not.toHaveBeenCalled();
   });
@@ -179,7 +201,9 @@ describe('index entrypoint', () => {
 
     await importIndexModule();
 
-    expect(consoleWarnSpy).toHaveBeenCalledWith('Warning: HTTP auth configuration is ignored in stdio mode');
+    expect(consoleWarnSpy).toHaveBeenCalledWith(
+      'Warning: HTTP auth configuration is ignored in stdio mode',
+    );
     expect(mockState.resolveRuntimeConfigMock).toHaveBeenCalledWith(process.env, false);
     expect(mockState.startServerMock).toHaveBeenCalledTimes(1);
   });
@@ -212,7 +236,9 @@ describe('index entrypoint', () => {
 
     await importIndexModule();
 
-    expect(consoleWarnSpy).not.toHaveBeenCalledWith('Warning: HTTP auth configuration is ignored in stdio mode');
+    expect(consoleWarnSpy).not.toHaveBeenCalledWith(
+      'Warning: HTTP auth configuration is ignored in stdio mode',
+    );
     expect(mockState.startServerMock).toHaveBeenCalledTimes(1);
   });
 
@@ -223,7 +249,7 @@ describe('index entrypoint', () => {
       return Promise.resolve();
     });
     const startupError = new Error('Could not initialize the Brave Search client');
-    // eslint-disable-next-line prefer-arrow-callback
+    // biome-ignore lint/complexity/useArrowFunction: Vitest invokes this mock as a constructor.
     mockState.braveMcpServerMock.mockImplementation(function () {
       throw startupError;
     });
@@ -235,7 +261,9 @@ describe('index entrypoint', () => {
 
     capturedCreateServer!();
 
-    expect(consoleErrorSpy).toHaveBeenCalledWith(`Error: Failed to start server: ${startupError.message}`);
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      `Error: Failed to start server: ${startupError.message}`,
+    );
     expect(exitSpy).toHaveBeenCalledWith(1);
   });
 
@@ -246,7 +274,9 @@ describe('index entrypoint', () => {
 
     await importIndexModule();
 
-    expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringMatching(/Unknown option '--unknown-option'/));
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      expect.stringMatching(/Unknown option '--unknown-option'/),
+    );
     expect(exitSpy).toHaveBeenCalledWith(1);
     expect(mockState.resolveRuntimeConfigMock).not.toHaveBeenCalled();
     expect(mockState.startServerMock).not.toHaveBeenCalled();

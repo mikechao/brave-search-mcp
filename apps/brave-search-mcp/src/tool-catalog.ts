@@ -12,7 +12,7 @@ export type ToolKey = keyof typeof TOOL_NAMES;
 export type WidgetToolVariant = Exclude<ToolKey, 'llmContext'>;
 
 const TOOL_MANIFEST_DESCRIPTIONS = {
-  web: 'Execute web searches using Brave\'s API',
+  web: "Execute web searches using Brave's API",
   llmContext: 'Extract relevant text snippets from web pages for deeper research and synthesis',
   image: 'Get images from the web relevant to the query',
   news: 'Searches the web for news',

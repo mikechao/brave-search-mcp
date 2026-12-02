@@ -16,7 +16,13 @@ interface WebResultCardProps {
 
 const ALLOWED_DESCRIPTION_TAGS = new Set(['strong', 'em', 'b', 'i', 'u', 'mark', 'span', 'p']);
 
-function WebResultCardComponent({ item, index, onOpenLink, isInContext, onToggleContext }: WebResultCardProps) {
+function WebResultCardComponent({
+  item,
+  index,
+  onOpenLink,
+  isInContext,
+  onToggleContext,
+}: WebResultCardProps) {
   const handleClick = () => {
     onOpenLink(item.url);
   };
@@ -29,36 +35,29 @@ function WebResultCardComponent({ item, index, onOpenLink, isInContext, onToggle
   };
 
   const descriptionNodes = useMemo(() => {
-    if (!item.description)
-      return null;
-    if (typeof window === 'undefined')
-      return stripHtml(item.description);
+    if (!item.description) return null;
+    if (typeof window === 'undefined') return stripHtml(item.description);
 
     const sanitized = sanitizeHtml(item.description);
-    if (!sanitized)
-      return null;
+    if (!sanitized) return null;
 
     const container = document.createElement('div');
     container.innerHTML = sanitized;
 
     const toReactNode = (node: ChildNode, key: string): React.ReactNode => {
-      if (node.nodeType === Node.TEXT_NODE)
-        return node.textContent;
-      if (node.nodeType !== Node.ELEMENT_NODE)
-        return null;
+      if (node.nodeType === Node.TEXT_NODE) return node.textContent;
+      if (node.nodeType !== Node.ELEMENT_NODE) return null;
 
       const element = node as HTMLElement;
       const tagName = element.tagName.toLowerCase();
-      if (tagName === 'br')
-        return createElement('br', { key });
+      if (tagName === 'br') return createElement('br', { key });
 
-      if (!ALLOWED_DESCRIPTION_TAGS.has(tagName))
-        return element.textContent;
+      if (!ALLOWED_DESCRIPTION_TAGS.has(tagName)) return element.textContent;
 
       const tag = tagName === 'p' ? 'span' : tagName;
-      const children = Array.from(element.childNodes).map((child, index) => (
-        toReactNode(child, `${key}-${index}`)
-      ));
+      const children = Array.from(element.childNodes).map((child, index) =>
+        toReactNode(child, `${key}-${index}`),
+      );
       return createElement(tag, { key }, children);
     };
 
@@ -77,19 +76,11 @@ function WebResultCardComponent({ item, index, onOpenLink, isInContext, onToggle
       >
         {/* URL line with favicon */}
         <div className="web-result-url-line">
-          {item.favicon
-            ? (
-                <img
-                  src={item.favicon}
-                  alt=""
-                  className="web-result-favicon"
-                  width={16}
-                  height={16}
-                />
-              )
-            : (
-                <Globe width={16} height={16} className="web-result-favicon-placeholder" />
-              )}
+          {item.favicon ? (
+            <img src={item.favicon} alt="" className="web-result-favicon" width={16} height={16} />
+          ) : (
+            <Globe width={16} height={16} className="web-result-favicon-placeholder" />
+          )}
           <span className="web-result-domain">{item.domain}</span>
           {item.age && (
             <>

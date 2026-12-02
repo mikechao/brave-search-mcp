@@ -162,7 +162,9 @@ pnpm test
 
 ## Code Style
 
-This project uses ESLint with [`@antfu/eslint-config`](https://github.com/antfu/eslint-config). Run `pnpm lint` to check for issues.
+The root `biome.json` configures linting, formatting, and import sorting for both workspaces. Run `pnpm run lint` from the repo root to format files and apply safe fixes. Run `pnpm run check` to verify lint, formatting, and types.
+
+For VS Code, install the Biome extension and select it as the formatter for supported languages. Enable `source.fixAll.biome` and `source.organizeImports.biome` under `editor.codeActionsOnSave` to use the same fixes in the editor. [Biome's VS Code guide](https://biomejs.dev/reference/vscode/)
 
 ## MCP Bundles (MCPB)
 

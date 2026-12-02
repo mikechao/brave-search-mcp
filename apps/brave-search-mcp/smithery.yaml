@@ -8,8 +8,7 @@ startCommand:
       braveapikey:
         type: string
         description: The API key for Brave Search.
-  commandFunction:
-    |-
-      (config) => ({ command: 'node', args: ['dist/index.js'], env: { BRAVE_API_KEY: config.braveapikey } })
+  commandFunction: |-
+    (config) => ({ command: 'node', args: ['dist/index.js'], env: { BRAVE_API_KEY: config.braveapikey } })
   exampleConfig:
     braveapikey: YOUR_API_KEY_HERE

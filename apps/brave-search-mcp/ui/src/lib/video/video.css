@@ -14,7 +14,7 @@
 }
 
 /* Fullscreen mode - fill available space */
-.video-app[data-display-mode='fullscreen'] .video-grid {
+.video-app[data-display-mode="fullscreen"] .video-grid {
   max-height: none;
 }
 
@@ -36,7 +36,7 @@
   position: relative;
 }
 
-html[data-theme='dark'] .video-card {
+html[data-theme="dark"] .video-card {
   box-shadow: var(--card-shadow);
 }
 
@@ -46,7 +46,7 @@ html[data-theme='dark'] .video-card {
   border-color: var(--accent);
 }
 
-html[data-theme='dark'] .video-card:hover {
+html[data-theme="dark"] .video-card:hover {
   box-shadow: var(--card-shadow-hover);
 }
 
@@ -224,6 +224,13 @@ html[data-theme='dark'] .video-card:hover {
   animation: fadeIn 0.2s ease;
 }
 
+.video-modal-dismiss {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+  border: none;
+}
+
 .video-modal {
   position: relative;
   width: 90vw;
@@ -236,19 +243,20 @@ html[data-theme='dark'] .video-card:hover {
 
 .video-modal-close {
   position: absolute;
-  top: -40px;
-  right: 0;
-  background: transparent;
+  top: 8px;
+  right: 8px;
+  z-index: 1;
+  background: #171717;
   border: none;
-  color: var(--color-text-inverse);
+  border-radius: 6px;
+  color: #fff;
   cursor: pointer;
   padding: 8px;
-  opacity: 0.7;
-  transition: opacity 0.2s ease;
+  transition: background-color 0.2s ease;
 }
 
 .video-modal-close:hover {
-  opacity: 1;
+  background: #333;
 }
 
 .video-modal-content {

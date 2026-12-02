@@ -1,8 +1,17 @@
 import type { OAuthTokenVerifier } from '@modelcontextprotocol/server';
 import type { OAuthAuthConfig, OAuthResourceSettings } from './oauth-settings.js';
 import { Buffer } from 'node:buffer';
-import { findAudience, InvalidBearerTokenError, NON_EXPIRING_AUTH_DEADLINE, normalizeScopes } from './bearer-token.js';
-import { createJwksTokenVerifier, DEFAULT_CLOCK_SKEW_SECONDS, loadJsonWebKeySet } from './jwt-bearer.js';
+import {
+  findAudience,
+  InvalidBearerTokenError,
+  NON_EXPIRING_AUTH_DEADLINE,
+  normalizeScopes,
+} from './bearer-token.js';
+import {
+  createJwksTokenVerifier,
+  DEFAULT_CLOCK_SKEW_SECONDS,
+  loadJsonWebKeySet,
+} from './jwt-bearer.js';
 import { resolveOAuthResourceSettings } from './oauth-settings.js';
 import { withAuthProviderDeadline } from './provider-deadline.js';
 import { parseAuthProviderUrl } from './provider-url.js';
@@ -33,7 +42,7 @@ export const OAUTH_PROTECTED_RESOURCE_METADATA_PATH = '/.well-known/oauth-protec
 
 export async function createOAuthAuthentication(oauthConfig: OAuthAuthConfig) {
   const settings = resolveOAuthResourceSettings(oauthConfig);
-  const verifier = await withAuthProviderDeadline(async (signal) => {
+  const verifier = await withAuthProviderDeadline(async signal => {
     const metadata = await loadAuthorizationServerMetadata(oauthConfig.issuer, signal);
     if (oauthConfig.verifyStrategy === 'introspect')
       return createIntrospectionTokenVerifier(oauthConfig, metadata, settings);
@@ -67,9 +76,20 @@ async function createOAuthJwksTokenVerifier(
     );
   }
 
-  const jwksUrl = parseAuthProviderUrl(jwksUri, 'OAuth auth startup error: jwks_uri', settings.issuerUrl.protocol === 'http:');
+  const jwksUrl = parseAuthProviderUrl(
+    jwksUri,
+    'OAuth auth startup error: jwks_uri',
+    settings.issuerUrl.protocol === 'http:',
+  );
   const keys = await loadJsonWebKeySet(jwksUrl, signal);
-  return createJwksTokenVerifier(jwksUrl, keys, issuer, settings.audience, settings.expectedResource, verifyStrategy !== 'jwt-introspect');
+  return createJwksTokenVerifier(
+    jwksUrl,
+    keys,
+    issuer,
+    settings.audience,
+    settings.expectedResource,
+    verifyStrategy !== 'jwt-introspect',
+  );
 }
 
 function createIntrospectionTokenVerifier(
@@ -84,7 +104,11 @@ function createIntrospectionTokenVerifier(
       `OAuth auth startup error: authorization server metadata for ${oauthConfig.issuer} did not include introspection_endpoint`,
     );
   }
-  const endpoint = parseAuthProviderUrl(introspectionEndpoint, 'OAuth auth startup error: introspection_endpoint', false);
+  const endpoint = parseAuthProviderUrl(
+    introspectionEndpoint,
+    'OAuth auth startup error: introspection_endpoint',
+    false,
+  );
 
   if (!oauthConfig.clientId) {
     throw new Error(
@@ -100,7 +124,9 @@ function createIntrospectionTokenVerifier(
 
   const clientId = oauthConfig.clientId;
   const clientSecret = oauthConfig.clientSecret;
-  const authMethod = selectIntrospectionAuthMethod(metadata.introspection_endpoint_auth_methods_supported);
+  const authMethod = selectIntrospectionAuthMethod(
+    metadata.introspection_endpoint_auth_methods_supported,
+  );
 
   return {
     async verifyAccessToken(token) {
@@ -108,20 +134,19 @@ function createIntrospectionTokenVerifier(
       // The provider must restrict these credentials to introspecting access tokens. The hint only guides its lookup.
       const params = new URLSearchParams({ token, token_type_hint: 'access_token' });
       const headers: Record<string, string> = {
-        'accept': 'application/json',
+        accept: 'application/json',
         'content-type': 'application/x-www-form-urlencoded',
       };
 
       if (authMethod === 'client_secret_post') {
         params.set('client_id', clientId);
         params.set('client_secret', clientSecret);
-      }
-      else {
+      } else {
         const credentials = `${formEncode(clientId)}:${formEncode(clientSecret)}`;
         headers.authorization = `Basic ${Buffer.from(credentials).toString('base64')}`;
       }
 
-      const parsed: unknown = await withAuthProviderDeadline(async (signal) => {
+      const parsed: unknown = await withAuthProviderDeadline(async signal => {
         const response = await fetch(endpoint, {
           method: 'POST',
           redirect: 'error',
@@ -135,11 +160,12 @@ function createIntrospectionTokenVerifier(
       });
       if (!isIntrospectionResponse(parsed) || typeof parsed.active !== 'boolean')
         throw new TypeError('Invalid introspection response');
-      if (!parsed.active)
-        throw new InvalidBearerTokenError('introspection_inactive');
-      if ('cnf' in parsed)
-        throw new InvalidBearerTokenError('introspection_rejected');
-      if (('exp' in parsed && !Number.isFinite(parsed.exp)) || ('nbf' in parsed && !Number.isFinite(parsed.nbf)))
+      if (!parsed.active) throw new InvalidBearerTokenError('introspection_inactive');
+      if ('cnf' in parsed) throw new InvalidBearerTokenError('introspection_rejected');
+      if (
+        ('exp' in parsed && !Number.isFinite(parsed.exp)) ||
+        ('nbf' in parsed && !Number.isFinite(parsed.nbf))
+      )
         throw new TypeError('Invalid introspection time claim');
       if (parsed.token_type !== undefined) {
         if (!isTokenType(parsed.token_type))
@@ -150,12 +176,18 @@ function createIntrospectionTokenVerifier(
       if (parsed.iss !== undefined && parsed.iss !== oauthConfig.issuer)
         throw new InvalidBearerTokenError('introspection_issuer_mismatch');
       // Introspection accepts equality at the last whole second within tolerance.
-      const introspectionExpiresAt = parsed.exp === undefined
-        ? NON_EXPIRING_AUTH_DEADLINE
-        : Math.floor(parsed.exp + DEFAULT_CLOCK_SKEW_SECONDS) + 1;
-      const expiresAt = jwtInfo ? Math.min(jwtInfo.expiresAt, introspectionExpiresAt) : introspectionExpiresAt;
+      const introspectionExpiresAt =
+        parsed.exp === undefined
+          ? NON_EXPIRING_AUTH_DEADLINE
+          : Math.floor(parsed.exp + DEFAULT_CLOCK_SKEW_SECONDS) + 1;
+      const expiresAt = jwtInfo
+        ? Math.min(jwtInfo.expiresAt, introspectionExpiresAt)
+        : introspectionExpiresAt;
       const now = Math.floor(Date.now() / 1000);
-      if (now >= expiresAt || (parsed.nbf !== undefined && parsed.nbf > now + DEFAULT_CLOCK_SKEW_SECONDS))
+      if (
+        now >= expiresAt ||
+        (parsed.nbf !== undefined && parsed.nbf > now + DEFAULT_CLOCK_SKEW_SECONDS)
+      )
         throw new InvalidBearerTokenError('introspection_rejected');
 
       const scopes = normalizeScopes(parsed.scope);
@@ -164,16 +196,21 @@ function createIntrospectionTokenVerifier(
         return {
           ...jwtInfo,
           expiresAt,
-          scopes: parsed.scope === undefined ? jwtInfo.scopes : jwtInfo.scopes.filter(scope => scopes.includes(scope)),
+          scopes:
+            parsed.scope === undefined
+              ? jwtInfo.scopes
+              : jwtInfo.scopes.filter(scope => scopes.includes(scope)),
         };
       }
 
       const audience = findAudience(parsed.aud, settings.audience);
-      if (!audience)
-        throw new InvalidBearerTokenError('introspection_audience_mismatch');
+      if (!audience) throw new InvalidBearerTokenError('introspection_audience_mismatch');
       if (parsed.sub !== undefined && (typeof parsed.sub !== 'string' || !parsed.sub))
         throw new InvalidBearerTokenError('introspection_rejected');
-      const tokenClientId = typeof parsed.client_id === 'string' && parsed.client_id ? parsed.client_id : 'oauth-introspection';
+      const tokenClientId =
+        typeof parsed.client_id === 'string' && parsed.client_id
+          ? parsed.client_id
+          : 'oauth-introspection';
       return {
         token,
         clientId: parsed.sub ?? tokenClientId,
@@ -187,9 +224,11 @@ function createIntrospectionTokenVerifier(
 
 function isTokenType(value: unknown): value is string {
   // RFC 6749 allows a registered type name or a vendor-specific absolute URI.
-  return typeof value === 'string' && value.length > 0 && (
-    !/[^\w.-]/.test(value)
-    || (!/[^\w:/?#[\]@!$&'()*+,;=.~%-]|%(?![\da-f]{2})/i.test(value) && URL.canParse(value))
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    (!/[^\w.-]/.test(value) ||
+      (!/[^\w:/?#[\]@!$&'()*+,;=.~%-]|%(?![\da-f]{2})/i.test(value) && URL.canParse(value)))
   );
 }
 
@@ -198,15 +237,17 @@ function formEncode(value: string): string {
   return new URLSearchParams([['', value]]).toString().slice(1);
 }
 
-async function loadAuthorizationServerMetadata(issuer: string, signal: AbortSignal): Promise<AuthorizationServerMetadata> {
+async function loadAuthorizationServerMetadata(
+  issuer: string,
+  signal: AbortSignal,
+): Promise<AuthorizationServerMetadata> {
   const { origin, pathname } = new URL(issuer);
   const issuerPath = pathname.replace(/\/$/, '');
   const discoveryUrls = [
     `${origin}/.well-known/oauth-authorization-server${issuerPath}`,
     `${origin}/.well-known/openid-configuration${issuerPath}`,
   ];
-  if (issuerPath)
-    discoveryUrls.push(`${origin}${issuerPath}/.well-known/openid-configuration`);
+  if (issuerPath) discoveryUrls.push(`${origin}${issuerPath}/.well-known/openid-configuration`);
   const errors: string[] = [];
 
   for (const discoveryUrl of discoveryUrls) {
@@ -215,11 +256,9 @@ async function loadAuthorizationServerMetadata(issuer: string, signal: AbortSign
       if (metadata.issuer !== issuer)
         throw new Error('authorization server metadata must identify the configured issuer');
       return metadata;
-    }
-    catch (error) {
+    } catch (error) {
       errors.push(`${discoveryUrl}: ${formatError(error)}`);
-      if (signal.aborted)
-        break;
+      if (signal.aborted) break;
     }
   }
 
@@ -228,28 +267,27 @@ async function loadAuthorizationServerMetadata(issuer: string, signal: AbortSign
   );
 }
 
-async function fetchAuthorizationServerMetadata(discoveryUrl: string, signal: AbortSignal): Promise<AuthorizationServerMetadata> {
+async function fetchAuthorizationServerMetadata(
+  discoveryUrl: string,
+  signal: AbortSignal,
+): Promise<AuthorizationServerMetadata> {
   let response: Response;
   try {
     response = await fetch(discoveryUrl, { redirect: 'error', signal });
-  }
-  catch (error) {
+  } catch (error) {
     throw new Error(`could not fetch metadata: ${formatError(error)}`);
   }
 
-  if (!response.ok)
-    throw new Error(`metadata endpoint returned HTTP ${response.status}`);
+  if (!response.ok) throw new Error(`metadata endpoint returned HTTP ${response.status}`);
 
   let parsed: unknown;
   try {
     parsed = await response.json();
-  }
-  catch {
+  } catch {
     throw new Error('could not parse metadata as JSON');
   }
 
-  if (!isAuthorizationServerMetadata(parsed))
-    throw new Error('metadata must be a JSON object');
+  if (!isAuthorizationServerMetadata(parsed)) throw new Error('metadata must be a JSON object');
 
   return parsed;
 }
@@ -257,15 +295,17 @@ async function fetchAuthorizationServerMetadata(discoveryUrl: string, signal: Ab
 function selectIntrospectionAuthMethod(
   authMethodsSupported: unknown,
 ): 'client_secret_basic' | 'client_secret_post' {
-  if (authMethodsSupported === undefined)
-    return 'client_secret_basic';
-  if (!Array.isArray(authMethodsSupported) || !authMethodsSupported.every(method => typeof method === 'string' && method.trim())) {
-    throw new Error('OAuth auth startup error: introspection_endpoint_auth_methods_supported must be an array of non-empty strings');
+  if (authMethodsSupported === undefined) return 'client_secret_basic';
+  if (
+    !Array.isArray(authMethodsSupported) ||
+    !authMethodsSupported.every(method => typeof method === 'string' && method.trim())
+  ) {
+    throw new Error(
+      'OAuth auth startup error: introspection_endpoint_auth_methods_supported must be an array of non-empty strings',
+    );
   }
-  if (authMethodsSupported.includes('client_secret_basic'))
-    return 'client_secret_basic';
-  if (authMethodsSupported.includes('client_secret_post'))
-    return 'client_secret_post';
+  if (authMethodsSupported.includes('client_secret_basic')) return 'client_secret_basic';
+  if (authMethodsSupported.includes('client_secret_post')) return 'client_secret_post';
 
   throw new Error(
     'OAuth auth startup error: unsupported introspection auth methods. Supported methods are "client_secret_basic" and "client_secret_post"',

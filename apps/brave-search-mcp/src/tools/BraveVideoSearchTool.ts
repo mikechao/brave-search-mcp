@@ -20,8 +20,22 @@ import {
 
 const videoSearchInputSchema = z.object({
   query: z.string().describe('The term to search the internet for videos of'),
-  count: z.number().min(1).max(20).default(10).optional().describe('The number of results to return, minimum 1, maximum 20'),
-  offset: z.number().min(0).max(9).default(0).optional().describe('The zero-based offset for pagination, indicating the index of the first result to return. Maximum value is 9.'),
+  count: z
+    .number()
+    .min(1)
+    .max(20)
+    .default(10)
+    .optional()
+    .describe('The number of results to return, minimum 1, maximum 20'),
+  offset: z
+    .number()
+    .min(0)
+    .max(9)
+    .default(0)
+    .optional()
+    .describe(
+      'The zero-based offset for pagination, indicating the index of the first result to return. Maximum value is 9.',
+    ),
   freshness: freshnessInputSchema,
   justification: justificationInputSchema,
 });
@@ -32,11 +46,13 @@ const videoItemSchema = z.object({
   title: z.string(),
   url: z.string(),
   description: z.string(),
-  thumbnail: z.object({
-    src: z.string(),
-    height: z.number().optional(),
-    width: z.number().optional(),
-  }).optional(),
+  thumbnail: z
+    .object({
+      src: z.string(),
+      height: z.number().optional(),
+      width: z.number().optional(),
+    })
+    .optional(),
   duration: z.string().optional().default(''),
   views: z.string().optional().default(''),
   creator: z.string().optional().default(''),
@@ -62,8 +78,7 @@ function extractYouTubeId(url: string): string | null {
   ];
   for (const pattern of patterns) {
     const match = url.match(pattern);
-    if (match)
-      return match[1];
+    if (match) return match[1];
   }
   return null;
 }
@@ -78,10 +93,11 @@ function extractVimeoId(url: string): string | null {
 
 export class BraveVideoSearchTool {
   public readonly name = TOOL_NAMES.video;
-  public readonly description = 'Searches for videos using the Brave Search API. '
-    + 'Use this for video content, tutorials, or any media-related queries. '
-    + 'Returns a list of videos with titles, URLs, and descriptions. '
-    + 'Maximum 20 results per request.';
+  public readonly description =
+    'Searches for videos using the Brave Search API. ' +
+    'Use this for video content, tutorials, or any media-related queries. ' +
+    'Returns a list of videos with titles, URLs, and descriptions. ' +
+    'Maximum 20 results per request.';
 
   public readonly inputSchema = videoSearchInputSchema;
   public readonly outputSchema = videoSearchOutputSchema;
@@ -103,8 +119,17 @@ export class BraveVideoSearchTool {
       description: 'Brave Video Search Widget (ChatGPT)',
       bundlePath: 'src/lib/video/chatgpt-app.html',
       csp: {
-        resource_domains: ['https://imgs.search.brave.com', 'https://i.ytimg.com', OPENAI_CDN_RESOURCE_DOMAIN],
-        frame_domains: ['https://www.youtube.com', 'https://youtube.com', 'https://player.vimeo.com', 'https://vimeo.com'],
+        resource_domains: [
+          'https://imgs.search.brave.com',
+          'https://i.ytimg.com',
+          OPENAI_CDN_RESOURCE_DOMAIN,
+        ],
+        frame_domains: [
+          'https://www.youtube.com',
+          'https://youtube.com',
+          'https://player.vimeo.com',
+          'https://vimeo.com',
+        ],
       },
     },
     toolMeta: {
@@ -127,19 +152,20 @@ export class BraveVideoSearchTool {
       input,
       outputSchema: this.isUI ? undefined : this.outputSchema,
       executeCore: value => this.executeCore(value),
-      buildErrorResult: (value, error) => buildToolErrorResult(
-        this.name,
-        error,
-        this.isUI
-          ? buildPagedStructuredContent({
-              query: value.query,
-              count: value.count ?? 10,
-              items: [],
-              moreResultsAvailable: false,
-              extra: { error: getErrorMessage(error) },
-            })
-          : undefined,
-      ),
+      buildErrorResult: (value, error) =>
+        buildToolErrorResult(
+          this.name,
+          error,
+          this.isUI
+            ? buildPagedStructuredContent({
+                query: value.query,
+                count: value.count ?? 10,
+                items: [],
+                moreResultsAvailable: false,
+                extra: { error: getErrorMessage(error) },
+              })
+            : undefined,
+        ),
       interceptors: this.interceptors,
     });
   }
@@ -209,13 +235,13 @@ export class BraveVideoSearchTool {
     }
 
     const widgetText = this.isUI
-      ? `Found ${videoItems.length} videos for "${query}". `
-      + 'IMPORTANT: You CANNOT see the video titles, creators, or descriptions. '
-      + 'The user sees a widget with the videos, but you have NO information about them. '
-      + 'Do NOT claim to see details or describe what the videos are about. '
-      + 'Simply tell the user the videos are displayed in the widget and wait for them to share details. '
-      + 'Tell the user to click the + icon on any video to add it to the conversation, '
-      + 'then you will be able to see and discuss that video.'
+      ? `Found ${videoItems.length} videos for "${query}". ` +
+        'IMPORTANT: You CANNOT see the video titles, creators, or descriptions. ' +
+        'The user sees a widget with the videos, but you have NO information about them. ' +
+        'Do NOT claim to see details or describe what the videos are about. ' +
+        'Simply tell the user the videos are displayed in the widget and wait for them to share details. ' +
+        'Tell the user to click the + icon on any video to add it to the conversation, ' +
+        'then you will be able to see and discuss that video.'
       : undefined;
 
     return buildSearchToolResult(

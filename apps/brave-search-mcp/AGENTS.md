@@ -13,8 +13,8 @@
 - `pnpm install`: install dependencies.
 - `pnpm run build`: clean and compile TypeScript into `dist/`.
 - `pnpm run build:watch`: watch mode compile for local development.
-- `pnpm run lint`: lint and auto-fix with ESLint.
-- `pnpm run lint:check`: lint without auto-fix (CI-friendly).
+- `pnpm run lint`: apply Biome formatting and safe fixes.
+- `pnpm run lint:check`: check lint and formatting with Biome.
 - `pnpm run typecheck`: TypeScript type checking only.
 - `pnpm run check`: run lint check + typecheck + manifest tool drift validation.
 - `pnpm run test`: run the default unit + integration Vitest suite.
@@ -25,7 +25,7 @@
 ## Coding Style & Naming Conventions
 
 - TypeScript, ES modules (`"type": "module"`).
-- ESLint uses the Antfu config with explicit style rules: 2-space indentation, single quotes, semicolons.
+- The root `biome.json` uses 2-space indentation, single quotes, and semicolons.
 - Prefer descriptive tool names aligned with Brave features (e.g., `BraveNewsSearchTool`).
 
 ## Testing Guidelines

@@ -99,17 +99,11 @@ export function LocalBusinessCard({
                   <Star width={14} height={14} className="local-star" />
                   <span className="local-rating-value">{item.rating.toFixed(1)}</span>
                   {item.reviewCount && (
-                    <span className="local-review-count">
-                      (
-                      {item.reviewCount}
-                      )
-                    </span>
+                    <span className="local-review-count">({item.reviewCount})</span>
                   )}
                 </>
               )}
-              {item.priceRange && (
-                <span className="local-price">{item.priceRange}</span>
-              )}
+              {item.priceRange && <span className="local-price">{item.priceRange}</span>}
               {item.cuisine && item.cuisine.length > 0 && (
                 <span className="local-cuisine">{item.cuisine.slice(0, 2).join(', ')}</span>
               )}
@@ -145,17 +139,23 @@ export function LocalBusinessCard({
         {/* Actions + Expand indicator */}
         <div className="local-card-actions">
           {item.phone && (
-            <button className="local-action-btn" onClick={handleCall} title="Call">
+            <button type="button" className="local-action-btn" onClick={handleCall} title="Call">
               <Phone width={16} height={16} />
             </button>
           )}
           {item.coordinates && (
-            <button className="local-action-btn" onClick={handleDirections} title="Directions">
+            <button
+              type="button"
+              className="local-action-btn"
+              onClick={handleDirections}
+              title="Directions"
+            >
               <MapsDirections width={16} height={16} />
             </button>
           )}
           {onToggleContext && (
             <button
+              type="button"
               className={`local-action-btn local-context-btn ${isInContext ? 'local-context-btn--active' : ''}`}
               onClick={handleContextToggle}
               title={isInContext ? 'In context' : 'Add to context'}
@@ -171,7 +171,11 @@ export function LocalBusinessCard({
             aria-label={isSelected ? 'Collapse details' : 'Expand details'}
             title={isSelected ? 'Collapse details' : 'Expand details'}
           >
-            {isSelected ? <ChevronUp width={16} height={16} /> : <ChevronDown width={16} height={16} />}
+            {isSelected ? (
+              <ChevronUp width={16} height={16} />
+            ) : (
+              <ChevronDown width={16} height={16} />
+            )}
           </button>
         </div>
       </div>
@@ -183,7 +187,7 @@ export function LocalBusinessCard({
           {item.email && (
             <div className="local-detail-row">
               <Mail width={14} height={14} />
-              <button className="local-detail-link" onClick={handleEmail}>
+              <button type="button" className="local-detail-link" onClick={handleEmail}>
                 {item.email}
               </button>
             </div>

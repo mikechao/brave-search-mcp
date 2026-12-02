@@ -9,7 +9,9 @@ const reportJsonPath = path.join(reportDir, 'bundle-report.ui.json');
 const reportTextPath = path.join(reportDir, 'bundle-report.ui.txt');
 
 if (!fs.existsSync(uiDir)) {
-  throw new Error(`Missing UI build output directory: ${uiDir}. Run the UI build steps before analyzing.`);
+  throw new Error(
+    `Missing UI build output directory: ${uiDir}. Run the UI build steps before analyzing.`,
+  );
 }
 
 function listFiles(dir) {
@@ -31,11 +33,10 @@ function listFiles(dir) {
 }
 
 function formatBytes(bytes) {
-  if (bytes === 0)
-    return '0 B';
+  if (bytes === 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB'];
   const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-  const value = bytes / (1024 ** index);
+  const value = bytes / 1024 ** index;
   return `${value.toFixed(index === 0 ? 0 : 2)} ${units[index]}`;
 }
 
@@ -49,16 +50,14 @@ function parseUiPath(relativePath) {
   const route = routeMatch ? routeMatch[1] : 'unknown';
 
   let variant = 'other';
-  if (normalized.endsWith('/mcp-app.html'))
-    variant = 'mcp';
-  else if (normalized.endsWith('/chatgpt-app.html'))
-    variant = 'chatgpt';
+  if (normalized.endsWith('/mcp-app.html')) variant = 'mcp';
+  else if (normalized.endsWith('/chatgpt-app.html')) variant = 'chatgpt';
 
   return { route, variant };
 }
 
 const files = listFiles(uiDir)
-  .map((fullPath) => {
+  .map(fullPath => {
     const content = fs.readFileSync(fullPath);
     const rawBytes = content.length;
     const gzipBytes = zlib.gzipSync(content, { level: 9 }).length;
@@ -95,10 +94,12 @@ const byExtension = Object.entries(
     };
     return acc;
   }, {}),
-).sort((a, b) => b[1].rawBytes - a[1].rawBytes).map(([extension, summary]) => ({
-  extension,
-  ...summary,
-}));
+)
+  .sort((a, b) => b[1].rawBytes - a[1].rawBytes)
+  .map(([extension, summary]) => ({
+    extension,
+    ...summary,
+  }));
 
 const byVariant = Object.entries(
   files.reduce((acc, item) => {
@@ -110,10 +111,12 @@ const byVariant = Object.entries(
     };
     return acc;
   }, {}),
-).sort((a, b) => b[1].rawBytes - a[1].rawBytes).map(([variant, summary]) => ({
-  variant,
-  ...summary,
-}));
+)
+  .sort((a, b) => b[1].rawBytes - a[1].rawBytes)
+  .map(([variant, summary]) => ({
+    variant,
+    ...summary,
+  }));
 
 const routePairs = Object.entries(
   files.reduce((acc, item) => {
@@ -122,20 +125,22 @@ const routePairs = Object.entries(
     acc[item.route] = current;
     return acc;
   }, {}),
-).map(([route, pair]) => {
-  const mcp = pair.mcp || null;
-  const chatgpt = pair.chatgpt || null;
+)
+  .map(([route, pair]) => {
+    const mcp = pair.mcp || null;
+    const chatgpt = pair.chatgpt || null;
 
-  return {
-    route,
-    mcpRawBytes: mcp?.rawBytes ?? 0,
-    chatgptRawBytes: chatgpt?.rawBytes ?? 0,
-    deltaRawBytes: (mcp?.rawBytes ?? 0) - (chatgpt?.rawBytes ?? 0),
-    mcpGzipBytes: mcp?.gzipBytes ?? 0,
-    chatgptGzipBytes: chatgpt?.gzipBytes ?? 0,
-    deltaGzipBytes: (mcp?.gzipBytes ?? 0) - (chatgpt?.gzipBytes ?? 0),
-  };
-}).sort((a, b) => b.deltaRawBytes - a.deltaRawBytes);
+    return {
+      route,
+      mcpRawBytes: mcp?.rawBytes ?? 0,
+      chatgptRawBytes: chatgpt?.rawBytes ?? 0,
+      deltaRawBytes: (mcp?.rawBytes ?? 0) - (chatgpt?.rawBytes ?? 0),
+      mcpGzipBytes: mcp?.gzipBytes ?? 0,
+      chatgptGzipBytes: chatgpt?.gzipBytes ?? 0,
+      deltaGzipBytes: (mcp?.gzipBytes ?? 0) - (chatgpt?.gzipBytes ?? 0),
+    };
+  })
+  .sort((a, b) => b.deltaRawBytes - a.deltaRawBytes);
 
 const report = {
   generatedAt: new Date().toISOString(),
@@ -162,31 +167,36 @@ const lines = [
 ];
 
 for (const variant of byVariant) {
-  const rawPercent = report.totals.rawBytes > 0 ? (variant.rawBytes / report.totals.rawBytes) * 100 : 0;
-  const gzipPercent = report.totals.gzipBytes > 0 ? (variant.gzipBytes / report.totals.gzipBytes) * 100 : 0;
-  lines.push(`- ${variant.variant}: ${formatBytes(variant.rawBytes)} (${formatPercent(rawPercent)}), gzip ${formatBytes(variant.gzipBytes)} (${formatPercent(gzipPercent)})`);
+  const rawPercent =
+    report.totals.rawBytes > 0 ? (variant.rawBytes / report.totals.rawBytes) * 100 : 0;
+  const gzipPercent =
+    report.totals.gzipBytes > 0 ? (variant.gzipBytes / report.totals.gzipBytes) * 100 : 0;
+  lines.push(
+    `- ${variant.variant}: ${formatBytes(variant.rawBytes)} (${formatPercent(rawPercent)}), gzip ${formatBytes(variant.gzipBytes)} (${formatPercent(gzipPercent)})`,
+  );
 }
 
-lines.push(
-  '',
-  'MCP vs ChatGPT per-route delta (mcp - chatgpt):',
-);
+lines.push('', 'MCP vs ChatGPT per-route delta (mcp - chatgpt):');
 
 for (const pair of routePairs) {
-  lines.push(`- ${pair.route}: ${formatBytes(pair.deltaRawBytes)} raw, ${formatBytes(pair.deltaGzipBytes)} gzip`);
+  lines.push(
+    `- ${pair.route}: ${formatBytes(pair.deltaRawBytes)} raw, ${formatBytes(pair.deltaGzipBytes)} gzip`,
+  );
 }
 
-lines.push(
-  '',
-  'Top UI outputs by size:',
-);
+lines.push('', 'Top UI outputs by size:');
 
 for (const [index, item] of files.entries()) {
   const rank = String(index + 1).padStart(2, '0');
-  const rawPercent = report.totals.rawBytes > 0 ? (item.rawBytes / report.totals.rawBytes) * 100 : 0;
-  lines.push(`${rank}. ${item.path} - ${formatBytes(item.rawBytes)} (${formatPercent(rawPercent)} of UI, gzip ${formatBytes(item.gzipBytes)})`);
+  const rawPercent =
+    report.totals.rawBytes > 0 ? (item.rawBytes / report.totals.rawBytes) * 100 : 0;
+  lines.push(
+    `${rank}. ${item.path} - ${formatBytes(item.rawBytes)} (${formatPercent(rawPercent)} of UI, gzip ${formatBytes(item.gzipBytes)})`,
+  );
 }
 
 fs.writeFileSync(reportTextPath, `${lines.join('\n')}\n`);
 
-console.log(`UI analysis written to ${path.relative(process.cwd(), reportJsonPath)} and ${path.relative(process.cwd(), reportTextPath)}.`);
+console.log(
+  `UI analysis written to ${path.relative(process.cwd(), reportJsonPath)} and ${path.relative(process.cwd(), reportTextPath)}.`,
+);

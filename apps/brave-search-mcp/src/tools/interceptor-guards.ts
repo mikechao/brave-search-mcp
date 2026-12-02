@@ -7,26 +7,38 @@ import type { BraveWebSearchInput } from './BraveWebSearchTool.js';
 import type { ToolInterceptorContext } from './tool-helpers.js';
 import { TOOL_NAMES } from '../tool-catalog.js';
 
-export function isWebSearchContext(ctx: ToolInterceptorContext): ctx is ToolInterceptorContext<BraveWebSearchInput> {
+export function isWebSearchContext(
+  ctx: ToolInterceptorContext,
+): ctx is ToolInterceptorContext<BraveWebSearchInput> {
   return ctx.toolName === TOOL_NAMES.web;
 }
 
-export function isImageSearchContext(ctx: ToolInterceptorContext): ctx is ToolInterceptorContext<BraveImageSearchInput> {
+export function isImageSearchContext(
+  ctx: ToolInterceptorContext,
+): ctx is ToolInterceptorContext<BraveImageSearchInput> {
   return ctx.toolName === TOOL_NAMES.image;
 }
 
-export function isNewsSearchContext(ctx: ToolInterceptorContext): ctx is ToolInterceptorContext<BraveNewsSearchInput> {
+export function isNewsSearchContext(
+  ctx: ToolInterceptorContext,
+): ctx is ToolInterceptorContext<BraveNewsSearchInput> {
   return ctx.toolName === TOOL_NAMES.news;
 }
 
-export function isVideoSearchContext(ctx: ToolInterceptorContext): ctx is ToolInterceptorContext<BraveVideoSearchInput> {
+export function isVideoSearchContext(
+  ctx: ToolInterceptorContext,
+): ctx is ToolInterceptorContext<BraveVideoSearchInput> {
   return ctx.toolName === TOOL_NAMES.video;
 }
 
-export function isLocalSearchContext(ctx: ToolInterceptorContext): ctx is ToolInterceptorContext<BraveLocalSearchInput> {
+export function isLocalSearchContext(
+  ctx: ToolInterceptorContext,
+): ctx is ToolInterceptorContext<BraveLocalSearchInput> {
   return ctx.toolName === TOOL_NAMES.local;
 }
 
-export function isLLMContextSearchContext(ctx: ToolInterceptorContext): ctx is ToolInterceptorContext<BraveLLMContextSearchInput> {
+export function isLLMContextSearchContext(
+  ctx: ToolInterceptorContext,
+): ctx is ToolInterceptorContext<BraveLLMContextSearchInput> {
   return ctx.toolName === TOOL_NAMES.llmContext;
 }

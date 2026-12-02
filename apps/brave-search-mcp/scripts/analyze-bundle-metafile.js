@@ -21,8 +21,12 @@ if (outputs.length === 0) {
   throw new Error(`No outputs found in metafile: ${metafilePath}`);
 }
 
-const jsOutputs = outputs.filter(([file, meta]) => file.endsWith('.js') && meta && typeof meta === 'object');
-const entryOutput = jsOutputs.find(([, meta]) => String(meta.entryPoint || '').endsWith('src/index.ts'));
+const jsOutputs = outputs.filter(
+  ([file, meta]) => file.endsWith('.js') && meta && typeof meta === 'object',
+);
+const entryOutput = jsOutputs.find(([, meta]) =>
+  String(meta.entryPoint || '').endsWith('src/index.ts'),
+);
 const biggestJsOutput = [...jsOutputs].sort((a, b) => (b[1].bytes || 0) - (a[1].bytes || 0))[0];
 const [outputFile, outputMeta] = entryOutput || biggestJsOutput || outputs[0];
 
@@ -60,11 +64,10 @@ fs.mkdirSync(reportDir, { recursive: true });
 fs.writeFileSync(reportJsonPath, `${JSON.stringify(report, null, 2)}\n`);
 
 function formatBytes(bytes) {
-  if (bytes === 0)
-    return '0 B';
+  if (bytes === 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB'];
   const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-  const value = bytes / (1024 ** index);
+  const value = bytes / 1024 ** index;
   return `${value.toFixed(index === 0 ? 0 : 2)} ${units[index]}`;
 }
 
@@ -91,4 +94,6 @@ fs.writeFileSync(archivedMetafilePath, `${JSON.stringify(metafile, null, 2)}\n`)
 fs.writeFileSync(reportTextPath, `${lines.join('\n')}\n`);
 fs.unlinkSync(metafilePath);
 
-console.log(`Bundle analysis written to ${path.relative(process.cwd(), reportJsonPath)}, ${path.relative(process.cwd(), reportTextPath)}, and ${path.relative(process.cwd(), archivedMetafilePath)}.`);
+console.log(
+  `Bundle analysis written to ${path.relative(process.cwd(), reportJsonPath)}, ${path.relative(process.cwd(), reportTextPath)}, and ${path.relative(process.cwd(), archivedMetafilePath)}.`,
+);

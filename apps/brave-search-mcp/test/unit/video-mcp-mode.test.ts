@@ -41,7 +41,11 @@ const mockState = vi.hoisted(() => {
         updateModelContext: updateModelContextMock,
       },
       error: null,
-      toolInputs: { query: 'typescript videos', justification: 'Find a tutorial', freshness: '2026-01-01to2026-01-31' },
+      toolInputs: {
+        query: 'typescript videos',
+        justification: 'Find a tutorial',
+        freshness: '2026-01-01to2026-01-31',
+      },
       toolInputsPartial: null,
       toolResult: {
         _meta: {
@@ -140,7 +144,11 @@ describe('videoMcpMode', () => {
         updateModelContext: mockState.updateModelContextMock,
       },
       error: null,
-      toolInputs: { query: 'typescript videos', justification: 'Find a tutorial', freshness: '2026-01-01to2026-01-31' },
+      toolInputs: {
+        query: 'typescript videos',
+        justification: 'Find a tutorial',
+        freshness: '2026-01-01to2026-01-31',
+      },
       toolInputsPartial: null,
       toolResult: {
         _meta: {
@@ -237,8 +245,7 @@ describe('videoMcpMode', () => {
       await act(async () => mockState.capturedProps!.onLoadPage!(1));
       expect(mockState.capturedProps?.toolResult).not.toBe(currentPage);
       expect(mockState.capturedProps?.pageLoadError).toBeUndefined();
-    }
-    finally {
+    } finally {
       await act(async () => root.unmount());
     }
   });
@@ -287,18 +294,30 @@ describe('videoMcpMode', () => {
       expect(cachedPage).not.toBe(firstPage);
 
       let resolveStaleResponse!: (page: typeof cachedPage) => void;
-      mockState.callServerToolMock.mockReturnValueOnce(new Promise<typeof cachedPage>((resolve) => {
-        resolveStaleResponse = resolve;
-      }));
+      mockState.callServerToolMock.mockReturnValueOnce(
+        new Promise<typeof cachedPage>(resolve => {
+          resolveStaleResponse = resolve;
+        }),
+      );
       let loading: Promise<void> | undefined;
       await act(async () => {
         loading = mockState.capturedProps!.onLoadPage!(2);
       });
       expect(mockState.capturedProps?.isLoading).toBe(true);
-      mockState.useMcpAppReturn.toolInputs = { ...mockState.useMcpAppReturn.toolInputs, freshness: 'pw' };
+      mockState.useMcpAppReturn.toolInputs = {
+        ...mockState.useMcpAppReturn.toolInputs,
+        freshness: 'pw',
+      };
       await render();
       const oldData = mockState.useMcpAppReturn.toolResult._meta.structuredContent;
-      const newResult = { _meta: { structuredContent: { ...oldData, items: [{ ...oldData.items[0], title: 'New first page' }] } } };
+      const newResult = {
+        _meta: {
+          structuredContent: {
+            ...oldData,
+            items: [{ ...oldData.items[0], title: 'New first page' }],
+          },
+        },
+      };
       mockState.useMcpAppReturn.toolResult = newResult;
       await render();
 
@@ -309,8 +328,7 @@ describe('videoMcpMode', () => {
         await loading;
       });
       expect(mockState.capturedProps?.toolResult).toBe(newResult);
-    }
-    finally {
+    } finally {
       await act(async () => root.unmount());
     }
   });

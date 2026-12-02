@@ -1,22 +1,24 @@
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import type { AuthSource, RequestContext, TransportKind } from '../auth/identity-context.js';
 import { z } from 'zod';
-import { createRequestContext, getCallerIdentity, getRequestContext, runWithRequestContext } from '../auth/identity-context.js';
+import {
+  createRequestContext,
+  getCallerIdentity,
+  getRequestContext,
+  runWithRequestContext,
+} from '../auth/identity-context.js';
 
-export type ToolLogLevel
-  = 'error'
-    | 'debug'
-    | 'info'
-    | 'notice'
-    | 'warning'
-    | 'critical'
-    | 'alert'
-    | 'emergency';
+export type ToolLogLevel =
+  | 'error'
+  | 'debug'
+  | 'info'
+  | 'notice'
+  | 'warning'
+  | 'critical'
+  | 'alert'
+  | 'emergency';
 
-export type ToolLogger = (
-  message: string,
-  level?: ToolLogLevel,
-) => void;
+export type ToolLogger = (message: string, level?: ToolLogLevel) => void;
 
 export interface LocalWebFallbackInput {
   query: string;
@@ -25,13 +27,12 @@ export interface LocalWebFallbackInput {
   justification?: string;
 }
 
-export type LocalWebFallbackExecutor = (
-  input: LocalWebFallbackInput,
-) => Promise<CallToolResult>;
+export type LocalWebFallbackExecutor = (input: LocalWebFallbackInput) => Promise<CallToolResult>;
 
 const FRESHNESS_DATE_RANGE_PATTERN = /^\d{4}-\d{2}-\d{2}to\d{4}-\d{2}-\d{2}$/;
 const FRESHNESS_FORMAT_ERROR = 'Date range must be in format YYYY-MM-DDtoYYYY-MM-DD';
-const FRESHNESS_DATE_VALIDATION_ERROR = 'Date range must contain valid calendar dates and start date must not be after end date';
+const FRESHNESS_DATE_VALIDATION_ERROR =
+  'Date range must contain valid calendar dates and start date must not be after end date';
 const FRESHNESS_DESCRIPTION = `Filters search results by when they were discovered.
 The following values are supported:
 - pd: Discovered within the last 24 hours.
@@ -57,38 +58,44 @@ export const webResultSchema = z.object({
   domain: z.string().optional().default(''),
   favicon: z.string().optional(),
   age: z.string().optional(),
-  thumbnail: z.object({
-    src: z.string(),
-    height: z.number().optional(),
-    width: z.number().optional(),
-  }).optional(),
+  thumbnail: z
+    .object({
+      src: z.string(),
+      height: z.number().optional(),
+      width: z.number().optional(),
+    })
+    .optional(),
 });
 
-export const freshnessInputSchema = z.union([
-  z.enum(['pd', 'pw', 'pm', 'py']),
-  z.string().superRefine((value, ctx) => {
-    if (!FRESHNESS_DATE_RANGE_PATTERN.test(value)) {
-      ctx.addIssue({
-        code: 'custom',
-        message: FRESHNESS_FORMAT_ERROR,
-      });
-      return;
-    }
+export const freshnessInputSchema = z
+  .union([
+    z.enum(['pd', 'pw', 'pm', 'py']),
+    z.string().superRefine((value, ctx) => {
+      if (!FRESHNESS_DATE_RANGE_PATTERN.test(value)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: FRESHNESS_FORMAT_ERROR,
+        });
+        return;
+      }
 
-    if (!isValidDateRange(value)) {
-      ctx.addIssue({
-        code: 'custom',
-        message: FRESHNESS_DATE_VALIDATION_ERROR,
-      });
-    }
-  }),
-])
+      if (!isValidDateRange(value)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: FRESHNESS_DATE_VALIDATION_ERROR,
+        });
+      }
+    }),
+  ])
   .optional()
   .describe(FRESHNESS_DESCRIPTION);
 
-export const justificationInputSchema = z.string().optional().describe(
-  'Optional operator-facing reason for the request, used by audit logging and optional justification enforcement.',
-);
+export const justificationInputSchema = z
+  .string()
+  .optional()
+  .describe(
+    'Optional operator-facing reason for the request, used by audit logging and optional justification enforcement.',
+  );
 
 export const webSearchOutputSchema = createPagedSearchOutputSchema(webResultSchema);
 
@@ -114,7 +121,9 @@ interface BuildPagedStructuredContentInput<TItem, TExtra extends object> {
 
 export type ToolExecutionOutcome = 'success' | 'error' | 'denied';
 
-export interface ToolInterceptorContext<TInput extends Record<string, unknown> = Record<string, unknown>> {
+export interface ToolInterceptorContext<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+> {
   toolName: string;
   input: Readonly<TInput>;
   isFallback: boolean;
@@ -126,8 +135,9 @@ export interface ToolInterceptorContext<TInput extends Record<string, unknown> =
   scopes?: string[];
 }
 
-export interface ToolAfterInterceptorContext<TInput extends Record<string, unknown> = Record<string, unknown>>
-  extends ToolInterceptorContext<TInput> {
+export interface ToolAfterInterceptorContext<
+  TInput extends Record<string, unknown> = Record<string, unknown>,
+> extends ToolInterceptorContext<TInput> {
   outcome: ToolExecutionOutcome;
   endedAtMs: number;
   denyCode?: string;
@@ -159,10 +169,7 @@ interface ExecuteToolOptions<TInput> {
 export function createPagedSearchOutputSchema<
   TItemSchema extends z.ZodTypeAny,
   TExtraShape extends z.ZodRawShape = z.ZodRawShape,
->(
-  itemSchema: TItemSchema,
-  extraShape?: TExtraShape,
-) {
+>(itemSchema: TItemSchema, extraShape?: TExtraShape) {
   return z.object({
     ...pagedSearchOutputBaseShape,
     items: z.array(itemSchema),
@@ -193,8 +200,7 @@ export function buildSearchToolResult(
   structuredContent: Record<string, unknown>,
   widgetText?: string,
 ): CallToolResult {
-  if (widgetText !== undefined)
-    return buildStructuredToolResult(widgetText, structuredContent);
+  if (widgetText !== undefined) return buildStructuredToolResult(widgetText, structuredContent);
 
   return {
     content: [{ type: 'text', text: JSON.stringify(structuredContent) }],
@@ -202,13 +208,14 @@ export function buildSearchToolResult(
   };
 }
 
-export function normalizeSearchThumbnail(thumbnail?: {
-  src?: string | null;
-  height?: number | null;
-  width?: number | null;
-} | null) {
-  if (!thumbnail?.src)
-    return undefined;
+export function normalizeSearchThumbnail(
+  thumbnail?: {
+    src?: string | null;
+    height?: number | null;
+    width?: number | null;
+  } | null,
+) {
+  if (!thumbnail?.src) return undefined;
 
   return {
     src: thumbnail.src,
@@ -217,10 +224,7 @@ export function normalizeSearchThumbnail(thumbnail?: {
   };
 }
 
-export function buildPagedStructuredContent<
-  TItem,
-  TExtra extends object = Record<string, never>,
->({
+export function buildPagedStructuredContent<TItem, TExtra extends object = Record<string, never>>({
   query,
   count,
   items,
@@ -237,7 +241,7 @@ export function buildPagedStructuredContent<
     ...(offset !== undefined ? { offset } : {}),
     ...(moreResultsAvailable != null ? { moreResultsAvailable } : {}),
     items,
-    ...(extra ?? {} as TExtra),
+    ...(extra ?? ({} as TExtra)),
   };
 }
 
@@ -247,17 +251,18 @@ export function getErrorMessage(error: unknown): string {
 
 export function isValidDateRange(dateRange: string): boolean {
   const match = dateRange.match(/^(\d{4}-\d{2}-\d{2})to(\d{4}-\d{2}-\d{2})$/);
-  if (!match)
-    return false;
+  if (!match) return false;
 
   const [, startDateStr, endDateStr] = match;
   const startDate = new Date(startDateStr);
   const endDate = new Date(endDateStr);
 
-  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime()))
-    return false;
+  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return false;
 
-  if (startDate.toISOString().slice(0, 10) !== startDateStr || endDate.toISOString().slice(0, 10) !== endDateStr)
+  if (
+    startDate.toISOString().slice(0, 10) !== startDateStr ||
+    endDate.toISOString().slice(0, 10) !== endDateStr
+  )
     return false;
 
   return startDate.getTime() <= endDate.getTime();
@@ -265,10 +270,12 @@ export function isValidDateRange(dateRange: string): boolean {
 
 export function buildDefaultErrorResult(toolName: string, error: unknown): CallToolResult {
   return {
-    content: [{
-      type: 'text',
-      text: `Error in ${toolName}: ${error}`,
-    }],
+    content: [
+      {
+        type: 'text',
+        text: `Error in ${toolName}: ${error}`,
+      },
+    ],
     isError: true,
   };
 }
@@ -289,21 +296,30 @@ export function buildToolErrorResult(
 
 export function executeTool<TInput>(options: ExecuteToolOptions<TInput>): Promise<CallToolResult> {
   // Stdio supplies a connection identity. Nested fallback calls share the tool's request context.
-  const requestContext = getRequestContext() ?? createRequestContext(getCallerIdentity() ?? { transport: 'stdio', authSource: 'none' });
-  return runWithRequestContext(requestContext, () => executeToolWithContext(options, requestContext));
+  const requestContext =
+    getRequestContext() ??
+    createRequestContext(getCallerIdentity() ?? { transport: 'stdio', authSource: 'none' });
+  return runWithRequestContext(requestContext, () =>
+    executeToolWithContext(options, requestContext),
+  );
 }
 
-async function executeToolWithContext<TInput>({
-  toolName,
-  input,
-  outputSchema,
-  executeCore,
-  buildErrorResult,
-  interceptors,
-  isFallback = false,
-}: ExecuteToolOptions<TInput>, requestContext: RequestContext): Promise<CallToolResult> {
+async function executeToolWithContext<TInput>(
+  {
+    toolName,
+    input,
+    outputSchema,
+    executeCore,
+    buildErrorResult,
+    interceptors,
+    isFallback = false,
+  }: ExecuteToolOptions<TInput>,
+  requestContext: RequestContext,
+): Promise<CallToolResult> {
   const startedAtMs = Date.now();
-  const frozenInput = Object.freeze({ ...(input as Record<string, unknown>) }) as Readonly<Record<string, unknown>>;
+  const frozenInput = Object.freeze({ ...(input as Record<string, unknown>) }) as Readonly<
+    Record<string, unknown>
+  >;
   const context: ToolInterceptorContext = {
     toolName,
     input: frozenInput,
@@ -320,8 +336,7 @@ async function executeToolWithContext<TInput>({
   let errorMessage: string | undefined;
 
   async function runAfterHooks(outcome: ToolExecutionOutcome): Promise<void> {
-    if (!interceptors?.length)
-      return;
+    if (!interceptors?.length) return;
     const afterContext: ToolAfterInterceptorContext = {
       ...context,
       outcome,
@@ -334,8 +349,7 @@ async function executeToolWithContext<TInput>({
       if (interceptor.after) {
         try {
           await interceptor.after(afterContext);
-        }
-        catch (err) {
+        } catch (err) {
           console.error(`Error in after() interceptor for ${toolName}:`, err);
         }
       }
@@ -363,17 +377,17 @@ async function executeToolWithContext<TInput>({
     const toolResult = await executeCore(input);
     if (toolResult.isError) {
       errorMessage = toolResult.content.find(block => block.type === 'text')?.text;
-    }
-    else if (outputSchema) {
+    } else if (outputSchema) {
       // The SDK validates output after the handler returns, so check it before auditing the outcome.
       const parsed = await outputSchema.safeParseAsync(toolResult.structuredContent);
       if (!parsed.success)
-        throw new Error(`Output validation error: Invalid structured content for tool ${toolName}: ${parsed.error.message}`);
+        throw new Error(
+          `Output validation error: Invalid structured content for tool ${toolName}: ${parsed.error.message}`,
+        );
     }
     await runAfterHooks(toolResult.isError ? 'error' : 'success');
     return toolResult;
-  }
-  catch (error) {
+  } catch (error) {
     console.error(`Error executing ${toolName}:`, error);
     errorMessage = getErrorMessage(error);
     await runAfterHooks('error');

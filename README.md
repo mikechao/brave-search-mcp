@@ -272,14 +272,7 @@ docker run --rm -p 3001:3001 -e BRAVE_API_KEY="YOUR_API_KEY_HERE" brave-search-m
   "mcpServers": {
     "brave-search": {
       "command": "docker",
-      "args": [
-        "run",
-        "-i",
-        "--rm",
-        "-e",
-        "BRAVE_API_KEY",
-        "brave-search-mcp"
-      ],
+      "args": ["run", "-i", "--rm", "-e", "BRAVE_API_KEY", "brave-search-mcp"],
       "env": {
         "BRAVE_API_KEY": "YOUR API KEY HERE"
       }
@@ -297,10 +290,7 @@ Add this to your `claude_desktop_config.json`:
   "mcpServers": {
     "brave-search": {
       "command": "npx",
-      "args": [
-        "-y",
-        "brave-search-mcp"
-      ],
+      "args": ["-y", "brave-search-mcp"],
       "env": {
         "BRAVE_API_KEY": "YOUR API KEY HERE"
       }

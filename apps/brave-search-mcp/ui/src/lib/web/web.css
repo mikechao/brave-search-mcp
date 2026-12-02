@@ -14,7 +14,7 @@
 }
 
 /* Fullscreen mode - fill available space */
-.web-app[data-display-mode='fullscreen'] .web-results-list {
+.web-app[data-display-mode="fullscreen"] .web-results-list {
   max-height: none;
 }
 

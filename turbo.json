@@ -9,8 +9,12 @@
         "dist/**"
       ]
     },
-    "lint": {},
-    "check": {},
+    "lint": {
+      "cache": false
+    },
+    "check": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/biome.json"]
+    },
     "clean": {
       "cache": false
     },

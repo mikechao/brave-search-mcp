@@ -1,0 +1,131 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
+  "files": {
+    "includes": [
+      "apps/brave-search-mcp/**",
+      "packages/brave-search/**",
+      "!!**/node_modules",
+      "!!**/dist",
+      "!!**/build",
+      "!!**/build-reports",
+      "!!**/coverage",
+      "!!**/.test-build",
+      "!packages/brave-search/src/types.ts"
+    ],
+    "ignoreUnknown": true
+  },
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "javascript": {
+    "formatter": {
+      "arrowParentheses": "asNeeded",
+      "quoteStyle": "single",
+      "semicolons": "always"
+    }
+  },
+  "css": {
+    "linter": {
+      "enabled": false
+    },
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
+  "linter": {
+    "rules": {
+      "style": {
+        "noNonNullAssertion": "off",
+        "useNodejsImportProtocol": "error"
+      },
+      "suspicious": {
+        "noExplicitAny": "off"
+      }
+    }
+  },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": {
+          "level": "on",
+          "options": {
+            "groups": [{ "type": true }, ":NODE:", ":PACKAGE:", ":ALIAS:", ":PATH:"]
+          }
+        }
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["apps/brave-search-mcp/**"],
+      "linter": {
+        "rules": {
+          "correctness": {
+            "noNestedComponentDefinitions": "error",
+            "useExhaustiveDependencies": "warn",
+            "useHookAtTopLevel": "error",
+            "useJsxKeyInIterable": "error"
+          },
+          "suspicious": {
+            "noFocusedTests": "error",
+            "noIdenticalTestTitle": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["**/*.{js,cjs,mjs,jsx}"],
+      "linter": {
+        "rules": {
+          "complexity": {
+            "useRegexLiterals": "error"
+          },
+          "correctness": {
+            "noInvalidUseBeforeDeclaration": "error",
+            "noUndeclaredVariables": "error"
+          },
+          "nursery": {
+            "usePromiseRejectErrors": "error"
+          },
+          "style": {
+            "useThrowOnlyError": "error"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["apps/brave-search-mcp/test/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "node:test": "Use Vitest so the workspace test runner reports these results."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["**/*.{yaml,yml}"],
+      "linter": {
+        "rules": {
+          "nursery": {
+            "noDuplicateMapKeys": "error"
+          }
+        }
+      }
+    }
+  ]
+}
