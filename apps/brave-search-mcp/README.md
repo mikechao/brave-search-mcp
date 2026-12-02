@@ -10,10 +10,6 @@ An MCP Server implementation that integrates the [Brave Search API](https://brav
 
 HTTP and stdio clients must support MCP protocol revision [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28) and use `server/discover`. The server rejects the older `initialize` handshake on both transports. When using the v2 TypeScript SDK, pin the client with `{ versionNegotiation: { mode: { pin: '2026-07-28' } } }`.
 
-For clients that only support `initialize`, pin the server package to `brave-search-mcp@2.1.0`. Use Node.js 24 for the legacy HTTP server. Node.js 20.19.0 works with the 2.1.0 stdio server, but its HTTP server requires `Promise.withResolvers`, which is unavailable on that runtime.
-
-See the [3.0.0 migration guide](https://github.com/mikechao/brave-search-mcp/blob/main/docs/migrate-3.0.md) for runtime, tool, and deployment changes.
-
 ## Features
 
 - **Web Search**: Perform a regular search on the web
