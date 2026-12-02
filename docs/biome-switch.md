@@ -4,7 +4,7 @@ The Biome migration gives both workspaces one configuration for linting, formatt
 
 ## Biome implementation
 
-Biome 2.6.9 replaces the ESLint stack, reducing the pnpm lockfile from 1,038 to 687 distinct package-version entries. The app uses TypeScript 6.0.3 and the SDK uses 5.9.3. The root `biome.json` explicitly enables the app's hook ordering and dependency checks and formats the existing CSS with Tailwind directive support. It uses the previous lint policy for CSS, explicit `any`, and non-null assertions.
+Biome 2.6.9 replaced the ESLint stack, reducing the pnpm lockfile from 1,038 to 687 distinct package-version entries when the app used TypeScript 6.0.3 and the SDK used 5.9.3. The root `biome.json` explicitly enables the app's hook ordering and dependency checks and formats the existing CSS with Tailwind directive support. It uses the previous lint policy for CSS, explicit `any`, and non-null assertions.
 
 The frozen install, peer check, build, check, and test commands passed, as did the Node 24 Alpine build on arm64. Seven lint warnings remain for existing code. The tests cover backdrop dismissal in the video modal and confirm that clicking inside the modal keeps it open.
 
@@ -33,6 +33,10 @@ The combined trial passed `pnpm run build`, the standalone type checks for both 
 - **Formatting.** Biome flagged 121 files for formatting even with two-space indentation, single quotes, and semicolons configured. Review the reformat in its own commit and check the output for TSX, Tailwind CSS, HTML, Markdown, and YAML. [Biome language support](https://biomejs.dev/introduction/language-support/)
 
 ## TypeScript 7 upgrade
+
+Both workspaces now pin TypeScript 7.0.2 directly and use their existing `tsc` scripts and `tsconfig` files. The six JavaScript and declaration files emitted by `brave-search` match the TypeScript 5.9.3 baseline byte for byte.
+
+The frozen install, `check-ts7` migration scan, build, lint and type checks, test suite, and Node 24 Alpine build on arm64 passed with the new compiler.
 
 TypeScript 7.0 uses a native compiler written in Go. The main benefit for this repo is faster type checks and SDK builds. The app bundles the server through tsup with `dts: false` and the UI through Vite, while `tsc` emits the SDK's JavaScript and declaration files. The native language server may also improve editor responsiveness. Editor performance was outside the benchmark. [TypeScript 7.0 release notes](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/)
 

@@ -41,7 +41,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=20"
+    "node": ">=20.10.0"
   },
   "scripts": {
     "clean": "shx rm -rf dist",
@@ -56,6 +56,6 @@
   "devDependencies": {
     "@types/node": "^22.13.14",
     "shx": "^0.4.0",
-    "typescript": "^5.8.2"
+    "typescript": "7.0.2"
   }
 }

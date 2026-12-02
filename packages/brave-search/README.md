@@ -22,6 +22,8 @@ pnpm -C packages/brave-search run check
 pnpm -C packages/brave-search run dev
 ```
 
+The SDK build requires Node.js 20.10.0 or newer. In the Codex command sandbox on macOS, TypeScript 7.0.2 can report `error starting FSEvents stream` and leave `dist` stale after edits. Run the dev command in a regular terminal for automatic rebuilds, or rerun the one-shot build after SDK edits in the sandbox.
+
 ## Notes
 
 - This package is an internal workspace dependency, not a separately published npm or JSR package.
