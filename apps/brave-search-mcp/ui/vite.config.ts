@@ -3,6 +3,7 @@ import process from 'node:process';
 import preact from '@preact/preset-vite';
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+import { pruneWidgetTokens } from './prune-widget-tokens.js';
 
 const INPUT = process.env.INPUT;
 if (!INPUT) {
@@ -17,7 +18,11 @@ const reactShimPath = path.resolve(srcDir, 'shims/react-compat.js');
 
 export default defineConfig({
   root: rootDir,
-  plugins: [preact({ reactAliasesEnabled: false }), viteSingleFile()],
+  plugins: [
+    preact({ reactAliasesEnabled: false }),
+    !isDevelopment && pruneWidgetTokens(srcDir),
+    viteSingleFile(),
+  ],
   resolve: {
     alias: [
       { find: 'react-dom/test-utils', replacement: 'preact/test-utils' },
