@@ -9,7 +9,6 @@ type ToolInput = Record<string, unknown>;
 interface UseMcpAppOptions {
   appInfo: ConstructorParameters<typeof App>[0];
   capabilities?: ConstructorParameters<typeof App>[1];
-  autoResize?: boolean;
 }
 
 interface UseMcpAppResult<TToolInput extends ToolInput> {
@@ -29,7 +28,6 @@ interface UseMcpAppResult<TToolInput extends ToolInput> {
 export function useMcpApp<TToolInput extends ToolInput = ToolInput>({
   appInfo,
   capabilities,
-  autoResize = false,
 }: UseMcpAppOptions): UseMcpAppResult<TToolInput> {
   const [app, setApp] = useState<McpApp | null>(null);
   const [error, setError] = useState<Error | null>(null);
@@ -42,7 +40,7 @@ export function useMcpApp<TToolInput extends ToolInput = ToolInput>({
 
   useEffect(() => {
     let isMounted = true;
-    const appInstance = new App(appInfo, capabilities ?? {}, { autoResize });
+    const appInstance = new App(appInfo, capabilities ?? {}, { autoResize: false });
 
     appInstance.ontoolinput = params => {
       setToolInputs((params.arguments ?? null) as TToolInput | null);
@@ -79,7 +77,43 @@ export function useMcpApp<TToolInput extends ToolInput = ToolInput>({
       isMounted = false;
       appInstance.close();
     };
-  }, [appInfo, capabilities, autoResize]);
+  }, [appInfo, capabilities]);
+
+  const hasToolResult = toolResult !== null;
+  const isInline = (hostContext?.displayMode ?? 'inline') === 'inline';
+  const dimensions = hostContext?.containerDimensions;
+  const hasFixedHeight = dimensions !== undefined && 'height' in dimensions;
+  const maxHeight = dimensions && 'maxHeight' in dimensions ? dimensions.maxHeight : undefined;
+
+  useEffect(() => {
+    if (!app || !hasToolResult || !isInline || hasFixedHeight) return;
+
+    const root = document.getElementById('root');
+    if (!root) return;
+
+    const documentStyle = document.documentElement.style;
+    const originalHeight = documentStyle.height;
+    let previousHeight = 0;
+    const observer = new ResizeObserver(() => {
+      // Measure the widget itself because the body is at least as tall as the iframe.
+      const contentHeight = Math.ceil(root.getBoundingClientRect().height);
+      const height = Math.min(contentHeight, maxHeight ?? Infinity);
+      if (height <= 0 || height === previousHeight) return;
+
+      previousHeight = height;
+      // Some Claude hosts read the document height directly.
+      documentStyle.height = `${height}px`;
+      app
+        .sendSizeChanged({ height })
+        .catch(err => console.warn('Could not report widget size:', err));
+    });
+    observer.observe(root);
+
+    return () => {
+      observer.disconnect();
+      documentStyle.height = originalHeight;
+    };
+  }, [app, hasToolResult, isInline, hasFixedHeight, maxHeight]);
 
   const requireApp = useCallback(() => {
     if (!app) throw new Error('MCP App is not connected yet.');
