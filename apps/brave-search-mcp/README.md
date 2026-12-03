@@ -1,123 +1,82 @@
 # Brave Search MCP Server
 
-An MCP Server implementation that integrates the [Brave Search API](https://brave.com/search/api/), providing, Web Search, Local Points of Interest Search, Video Search, Image Search, News Search and LLM Context Search capabilities
+An MCP Server implementation that integrates the [Brave Search API](https://brave.com/search/api/).
 
 <a href="https://glama.ai/mcp/servers/@mikechao/brave-search-mcp">
   <img width="380" height="200" src="https://glama.ai/mcp/servers/@mikechao/brave-search-mcp/badge" alt="Brave Search MCP server" />
 </a>
 
-## MCP client compatibility
-
-The server supports MCP revision `2026-07-28` and the `initialize` handshake for `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`, and `2024-10-07`. Connect over stdio or use stateless Streamable HTTP at `/mcp`. If your client uses the older HTTP+SSE transport, switch it to Streamable HTTP or stdio. [MCP transport compatibility](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#backwards-compatibility)
-
-The v2 TypeScript SDK client uses `initialize` by default. Set `versionNegotiation.mode` to `'auto'` to discover `2026-07-28` or to `{ pin: '2026-07-28' }` to require it. [SDK protocol versions](https://ts.sdk.modelcontextprotocol.io/v2/protocol-versions)
+[Get started](#get-started) · [Search widgets](#openai-apps--mcp-apps-support) · [Configuration](#configuration) · [Tools](#tools) · [MCP client compatibility](#mcp-client-compatibility)
 
 ## Features
 
-- **Web Search**: Perform a regular search on the web
-- **Image Search**: Search the web for images.
-- **News Search**: Search the web for news
-- **Video Search**: Search the web for videos
-- **Local Points of Interest Search**: Search for local physical locations, businesses, restaurants, services, etc
-- **LLM Context Search**: Fetch and extract full web page content optimized for reading and synthesizing sources
+- [Web Search](#brave_web_search): Perform a regular search on the web
+- [Image Search](#brave_image_search): Search the web for images.
+- [News Search](#brave_news_search): Search the web for news
+- [Video Search](#brave_video_search): Search the web for videos
+- [Local Points of Interest Search](#brave_local_search): Search for local physical locations, businesses, restaurants, services, etc
+- [LLM Context Search](#brave_llm_context_search): Fetch and extract full web page content optimized for reading and synthesizing sources
 
-## Tools
+## Get started
 
-- **brave_web_search**
-  - Execute web searches using Brave's API
-  - Inputs:
-    - `query` (string): The term to search the internet for
-    - `count` (number, optional): The number of results to return (max 20, default 10)
-    - `offset` (number, optional, default 0): The offset for pagination
-    - `freshness` (enum, optional): Filters search results by when they were discovered
-      - The following values are supported
-        - pd: Discovered within the last 24 hours.
-        - pw: Discovered within the last 7 Days.
-        - pm: Discovered within the last 31 Days.
-        - py: Discovered within the last 365 Days
-        - YYYY-MM-DDtoYYYY-MM-DD: Custom date range (e.g., 2022-04-01to2022-07-30)
-
-- **brave_image_search**
-  - Get images from the web relevant to the query
-  - Inputs:
-    - `query` (string): The term to search the internet for images of
-    - `count` (number, optional): The number of images to return (max 50, default 10)
-
-- **brave_news_search**
-  - Searches the web for news
-  - Inputs:
-    - `query` (string): The term to search the internet for news articles, trending topics, or recent events
-    - `count` (number, optional): The number of results to return (max 20, default 10)
-    - `offset` (number, optional, default 0): The zero-based offset for pagination (max 9)
-    - `freshness` (enum, optional): Filters search results by when they were discovered
-      - The following values are supported
-        - pd: Discovered within the last 24 hours.
-        - pw: Discovered within the last 7 Days.
-        - pm: Discovered within the last 31 Days.
-        - py: Discovered within the last 365 Days
-        - YYYY-MM-DDtoYYYY-MM-DD: Custom date range (e.g., 2022-04-01to2022-07-30)
-
-- **brave_local_search**
-  - Search for local businesses, services and points of interest
-  - Falls back to brave_web_search on the initial page if no location results are found
-  - Inputs:
-    - `query` (string): Local search term
-    - `count` (number, optional): The number of results to return (max 20, default 5)
-    - `offset` (number, optional, default 0): The zero-based offset for pagination (max 9)
-
-- **brave_video_search**
-  - Search the web for videos
-  - Inputs:
-    - `query`: (string): The term to search for videos
-    - `count`: (number, optional): The number of videos to return (max 20, default 10)
-    - `offset` (number, optional, default 0): The zero-based offset for pagination (max 9)
-    - `freshness` (enum, optional): Filters search results by when they were discovered
-      - The following values are supported
-        - pd: Discovered within the last 24 hours.
-        - pw: Discovered within the last 7 Days.
-        - pm: Discovered within the last 31 Days.
-        - py: Discovered within the last 365 Days
-        - YYYY-MM-DDtoYYYY-MM-DD: Custom date range (e.g., 2022-04-01to2022-07-30)
-
-- **brave_llm_context_search**
-  - Pre-extracted web content optimized for AI agents, LLM grounding, and RAG pipelines.
-  - Uses Brave's `balanced` context threshold mode in `compact` mode and disables Brave relevance filtering in `full` mode.
-  - Inputs:
-    - `query` (string): The search query. Maximum 400 characters and 50 words. When `url` is provided, the query only ranks retrieved snippets locally in `compact` mode.
-    - `url` (string, optional): When provided, Brave retrieves context using the URL alone in both response modes. The tool returns only snippets from that exact URL.
-    - `count` (number, optional, default 8): The maximum number of search results considered. Minimum 1, maximum 50.
-    - `maximumNumberOfUrls` (number, optional, default 8): The maximum number of URLs to include in the response. Minimum 1, maximum 50.
-    - `maximumNumberOfTokens` (number, optional, default 2048): The approximate maximum number of tokens in the returned context. Minimum 1024, maximum 32768.
-    - `maximumNumberOfSnippets` (number, optional, default 16): The maximum number of snippets across all URLs. Minimum 1, maximum 100.
-    - `maximumNumberOfTokensPerUrl` (number, optional, default 512): The maximum number of tokens per URL. Minimum 512, maximum 8192.
-    - `maximumNumberOfSnippetsPerUrl` (number, optional, default 2): The maximum number of snippets per URL. Minimum 1, maximum 100.
-    - `responseMode` (enum, optional, default `compact`): `compact` applies Brave's `balanced` relevance filtering plus local snippet filtering/truncation. `full` disables Brave's relevance filtering and returns raw snippets without local filtering or truncation.
-    - `maxSnippetChars` (number, optional, default 400): Maximum characters per snippet in compact mode. Minimum 80, maximum 4000.
-    - `maxOutputChars` (number, optional, default 8000): Approximate maximum serialized response size in compact mode. Minimum 1000, maximum 100000.
-
-## OpenAI Apps & MCP Apps Support
-
-<p align="center">
-  <a href="https://www.youtube.com/watch?v=Z5KiC00gBVE">
-    <img src="https://img.youtube.com/vi/Z5KiC00gBVE/maxresdefault.jpg" alt="Watch the demo" width="80%">
-  </a>
-  <br>
-  <a href="https://www.youtube.com/watch?v=Z5KiC00gBVE"><em>▶️ Click to watch the demo video</em></a>
-</p>
-
-There is now support for [OpenAI Apps](https://developers.openai.com/apps-sdk/) and [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps) in this MCP Server. When UI mode is enabled for each tool there is a corresponding UI widget that let's you control what gets added to the model's context. See the directions in [usage with ChatGPT section](#usage-with-chatgpt).
-
-## Configuration
-
-### Getting an API Key
+### Getting an API key
 
 1. Sign up for a [Brave Search API account](https://brave.com/search/api/)
 2. Choose a plan
 3. Generate your API key [from the developer dashboard](https://api.search.brave.com/app/keys)
 
+[ChatGPT](#usage-with-chatgpt) · [Claude Code and Claude Desktop](#usage-with-claude-code-and-claude-desktop) · [Run the server](#runtime-modes) · [Deploy to Vercel](#vercel)
+
+### Usage with ChatGPT
+
+See the [ChatGPT setup guide](https://github.com/mikechao/brave-search-mcp/blob/main/docs/chatgpt.md).
+
+### Usage with Claude Code and Claude Desktop
+
+- [Claude Desktop](https://github.com/mikechao/brave-search-mcp/blob/main/docs/claude.md#claude-desktop) has instructions for installing the extension.
+- [Claude Code](https://github.com/mikechao/brave-search-mcp/blob/main/docs/claude.md#claude-code) has setup commands for Windows, Linux, and macOS.
+
+#### Manual Claude Desktop setup
+
+##### Docker for Claude Desktop
+
+Build the [Docker image](#docker) and add this to your `claude_desktop_config.json` for stdio mode.
+
+```json
+{
+  "mcpServers": {
+    "brave-search": {
+      "command": "docker",
+      "args": ["run", "-i", "--rm", "-e", "BRAVE_API_KEY", "brave-search-mcp"],
+      "env": {
+        "BRAVE_API_KEY": "YOUR API KEY HERE"
+      }
+    }
+  }
+}
+```
+
+##### npx
+
+Add this to your `claude_desktop_config.json`:
+
+```json
+{
+  "mcpServers": {
+    "brave-search": {
+      "command": "npx",
+      "args": ["-y", "brave-search-mcp"],
+      "env": {
+        "BRAVE_API_KEY": "YOUR API KEY HERE"
+      }
+    }
+  }
+}
+```
+
 ### Runtime modes
 
-By default the MCP server runs in stdio mode.
+By default the MCP server runs in stdio mode. See [MCP client compatibility](#mcp-client-compatibility) for supported protocol revisions.
 
 ```bash
 BRAVE_API_KEY="your_key_here" npx -y brave-search-mcp
@@ -135,6 +94,40 @@ The URL is:
 ```
 http://0.0.0.0:3001/mcp
 ```
+
+#### Docker
+
+Clone the repo and build the image from the repo root.
+
+```bash
+docker build -t brave-search-mcp:latest -f apps/brave-search-mcp/Dockerfile .
+```
+
+Run the image to start the server in HTTP mode.
+
+```bash
+docker run --rm -p 3001:3001 -e BRAVE_API_KEY="YOUR_API_KEY_HERE" brave-search-mcp:latest --http
+```
+
+## OpenAI Apps & MCP Apps Support
+
+There is now support for [OpenAI Apps](https://developers.openai.com/apps-sdk/) and [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps) in this MCP Server. When UI mode is enabled for each tool there is a corresponding UI widget that lets you control what gets added to the model's context. See the directions in [usage with ChatGPT section](#usage-with-chatgpt).
+
+Set `BRAVE_MCP_UI=true` or pass `--ui` to enable search widgets.
+
+<p align="center">
+  <a href="https://www.youtube.com/watch?v=Z5KiC00gBVE">
+    <img src="https://img.youtube.com/vi/Z5KiC00gBVE/maxresdefault.jpg" alt="Watch the demo" width="80%">
+  </a>
+  <br>
+  <a href="https://www.youtube.com/watch?v=Z5KiC00gBVE"><em>▶️ Click to watch the demo video</em></a>
+</p>
+
+## Configuration
+
+### Vercel
+
+See the [Vercel deployment guide](https://github.com/mikechao/brave-search-mcp/blob/main/docs/vercel.md).
 
 ### Environment variables
 
@@ -175,7 +168,23 @@ HOST=127.0.0.1 ALLOWED_HOSTS=localhost,127.0.0.1,my-app.ngrok-free.app \
   BRAVE_API_KEY="your_brave_api_key_here" npx -y brave-search-mcp --http --ui
 ```
 
-#### HTTP authentication
+#### Request limits and audit logging
+
+| Variable                          | Required when      | Default if unset | Purpose                                                                                                 |
+| --------------------------------- | ------------------ | ---------------- | ------------------------------------------------------------------------------------------------------- |
+| `BRAVE_MCP_REQUEST_LIMIT`         | Optional for stdio | No request cap   | Sets a positive integer cap on tool calls. Fallback calls are exempt.                                   |
+| `BRAVE_MCP_WINDOW_SECONDS`        | Optional           | `0`              | Sets the rolling window in seconds. Use `0` to count all calls in the connection.                       |
+| `BRAVE_MCP_COOLDOWN_SECONDS`      | Optional           | `0`              | Sets how many seconds to block calls after they exceed the rolling limit. Use `0` to skip the cooldown. |
+| `BRAVE_MCP_REQUIRE_JUSTIFICATION` | Optional           | `false`          | Set to `true` to require a non-empty `justification` string on tool calls.                              |
+| `BRAVE_MCP_AUDIT_LOG`             | Optional           | `false`          | Set to `true` to emit audit logs.                                                                       |
+| `BRAVE_MCP_AUDIT_LOG_RAW`         | Optional           | `false`          | Set to `true` to include raw queries, URLs, justifications, and tool error messages in audit events.    |
+| `BRAVE_MCP_AUDIT_HMAC_SECRET`     | Reserved           | None             | Leave unset. This setting is reserved for keyed audit fingerprints.                                     |
+
+The request cap tracks tool calls across a stdio connection. Standalone HTTP and Vercel reject a configured cap at startup.
+
+For audit event examples and coverage, see the [audit logging and justification guide](https://github.com/mikechao/brave-search-mcp/blob/main/newFeatures.md).
+
+### HTTP authentication
 
 Standalone HTTP and Vercel accept anonymous requests when authentication is optional and no mechanism is configured. Any configured mechanism protects `/mcp`.
 
@@ -206,23 +215,7 @@ Both introspection modes require a direct HTTPS endpoint from issuer metadata an
 
 Use bearer access tokens for OAuth authentication. The server rejects tokens bound to a DPoP key or a client certificate.
 
-#### Request limits and audit logging
-
-| Variable                          | Required when      | Default if unset | Purpose                                                                                                 |
-| --------------------------------- | ------------------ | ---------------- | ------------------------------------------------------------------------------------------------------- |
-| `BRAVE_MCP_REQUEST_LIMIT`         | Optional for stdio | No request cap   | Sets a positive integer cap on tool calls. Fallback calls are exempt.                                   |
-| `BRAVE_MCP_WINDOW_SECONDS`        | Optional           | `0`              | Sets the rolling window in seconds. Use `0` to count all calls in the connection.                       |
-| `BRAVE_MCP_COOLDOWN_SECONDS`      | Optional           | `0`              | Sets how many seconds to block calls after they exceed the rolling limit. Use `0` to skip the cooldown. |
-| `BRAVE_MCP_REQUIRE_JUSTIFICATION` | Optional           | `false`          | Set to `true` to require a non-empty `justification` string on tool calls.                              |
-| `BRAVE_MCP_AUDIT_LOG`             | Optional           | `false`          | Set to `true` to emit audit logs.                                                                       |
-| `BRAVE_MCP_AUDIT_LOG_RAW`         | Optional           | `false`          | Set to `true` to include raw queries, URLs, justifications, and tool error messages in audit events.    |
-| `BRAVE_MCP_AUDIT_HMAC_SECRET`     | Reserved           | None             | Leave unset. This setting is reserved for keyed audit fingerprints.                                     |
-
-The request cap tracks tool calls across a stdio connection. Standalone HTTP and Vercel reject a configured cap at startup.
-
-For audit event examples and coverage, see the [audit logging and justification guide](https://github.com/mikechao/brave-search-mcp/blob/main/newFeatures.md).
-
-### HTTP authentication responses
+#### HTTP authentication responses
 
 In `auto` mode, OAuth takes precedence when you configure both OAuth and a static key. Send a single `Authorization: Bearer <token>` header on `/mcp` requests.
 
@@ -230,7 +223,7 @@ When static-key auth is selected, startup now fails for an explicitly empty key 
 
 Missing or rejected credentials return HTTP `401` with an `invalid_token` JSON error and a `WWW-Authenticate: Bearer` challenge. OAuth challenges include `resource_metadata` for discovery. Allowed browser origins can read the challenge through CORS. Provider failures, such as an unavailable JWKS or introspection endpoint, return a generic `500 server_error`.
 
-### OAuth discovery and required scopes
+#### OAuth discovery and required scopes
 
 The server advertises `/.well-known/oauth-protected-resource/mcp` in its challenges and serves the same document at `/.well-known/oauth-protected-resource`. Both routes use the configured public HTTPS URL, including when a reverse proxy terminates TLS and forwards plain HTTP.
 
@@ -240,71 +233,110 @@ After the identity provider issues the scopes your clients need, set `BRAVE_MCP_
 
 Use resource permissions in `BRAVE_MCP_OAUTH_REQUIRED_SCOPES`. The server rejects `offline_access`, which clients can request from the provider for refresh tokens.
 
-### Vercel
+## Tools
 
-See the [Vercel deployment guide](https://github.com/mikechao/brave-search-mcp/blob/main/docs/vercel.md).
+### `brave_web_search`
 
-### Usage with ChatGPT
+Execute web searches using Brave's API
 
-See the [ChatGPT setup guide](https://github.com/mikechao/brave-search-mcp/blob/main/docs/chatgpt.md).
+Inputs:
 
-### Usage with Claude Code and Claude Desktop
+- `query` (string): The term to search the internet for
+- `count` (number, optional): The number of results to return (max 20, default 10)
+- `offset` (number, optional, default 0): The offset for pagination
+- `freshness` (enum, optional): Filters search results by when they were discovered
+  - The following values are supported
+    - pd: Discovered within the last 24 hours.
+    - pw: Discovered within the last 7 Days.
+    - pm: Discovered within the last 31 Days.
+    - py: Discovered within the last 365 Days
+    - YYYY-MM-DDtoYYYY-MM-DD: Custom date range (e.g., 2022-04-01to2022-07-30)
 
-See the [Claude setup guide](https://github.com/mikechao/brave-search-mcp/blob/main/docs/claude.md).
+### `brave_image_search`
 
-#### Docker
+Get images from the web relevant to the query
 
-1. Clone the repo
-2. Build the image from the repo root
+Inputs:
 
-```bash
-docker build -t brave-search-mcp:latest -f apps/brave-search-mcp/Dockerfile .
-```
+- `query` (string): The term to search the internet for images of
+- `count` (number, optional): The number of images to return (max 50, default 10)
 
-3. Run it directly if you want HTTP mode:
+### `brave_news_search`
 
-```bash
-docker run --rm -p 3001:3001 -e BRAVE_API_KEY="YOUR_API_KEY_HERE" brave-search-mcp:latest --http
-```
+Searches the web for news
 
-4. Add this to your `claude_desktop_config.json` for stdio mode:
+Inputs:
 
-```json
-{
-  "mcpServers": {
-    "brave-search": {
-      "command": "docker",
-      "args": ["run", "-i", "--rm", "-e", "BRAVE_API_KEY", "brave-search-mcp"],
-      "env": {
-        "BRAVE_API_KEY": "YOUR API KEY HERE"
-      }
-    }
-  }
-}
-```
+- `query` (string): The term to search the internet for news articles, trending topics, or recent events
+- `count` (number, optional): The number of results to return (max 20, default 10)
+- `offset` (number, optional, default 0): The zero-based offset for pagination (max 9)
+- `freshness` (enum, optional): Filters search results by when they were discovered
+  - The following values are supported
+    - pd: Discovered within the last 24 hours.
+    - pw: Discovered within the last 7 Days.
+    - pm: Discovered within the last 31 Days.
+    - py: Discovered within the last 365 Days
+    - YYYY-MM-DDtoYYYY-MM-DD: Custom date range (e.g., 2022-04-01to2022-07-30)
 
-#### NPX
+### `brave_local_search`
 
-Add this to your `claude_desktop_config.json`:
+Search for local businesses, services and points of interest
 
-```json
-{
-  "mcpServers": {
-    "brave-search": {
-      "command": "npx",
-      "args": ["-y", "brave-search-mcp"],
-      "env": {
-        "BRAVE_API_KEY": "YOUR API KEY HERE"
-      }
-    }
-  }
-}
-```
+Falls back to brave_web_search on the initial page if no location results are found
+
+Inputs:
+
+- `query` (string): Local search term
+- `count` (number, optional): The number of results to return (max 20, default 5)
+- `offset` (number, optional, default 0): The zero-based offset for pagination (max 9)
+
+### `brave_video_search`
+
+Search the web for videos
+
+Inputs:
+
+- `query`: (string): The term to search for videos
+- `count`: (number, optional): The number of videos to return (max 20, default 10)
+- `offset` (number, optional, default 0): The zero-based offset for pagination (max 9)
+- `freshness` (enum, optional): Filters search results by when they were discovered
+  - The following values are supported
+    - pd: Discovered within the last 24 hours.
+    - pw: Discovered within the last 7 Days.
+    - pm: Discovered within the last 31 Days.
+    - py: Discovered within the last 365 Days
+    - YYYY-MM-DDtoYYYY-MM-DD: Custom date range (e.g., 2022-04-01to2022-07-30)
+
+### `brave_llm_context_search`
+
+Pre-extracted web content optimized for AI agents, LLM grounding, and RAG pipelines.
+
+Uses Brave's `balanced` context threshold mode in `compact` mode and disables Brave relevance filtering in `full` mode.
+
+Inputs:
+
+- `query` (string): The search query. Maximum 400 characters and 50 words. When `url` is provided, the query only ranks retrieved snippets locally in `compact` mode.
+- `url` (string, optional): When provided, Brave retrieves context using the URL alone in both response modes. The tool returns only snippets from that exact URL.
+- `count` (number, optional, default 8): The maximum number of search results considered. Minimum 1, maximum 50.
+- `maximumNumberOfUrls` (number, optional, default 8): The maximum number of URLs to include in the response. Minimum 1, maximum 50.
+- `maximumNumberOfTokens` (number, optional, default 2048): The approximate maximum number of tokens in the returned context. Minimum 1024, maximum 32768.
+- `maximumNumberOfSnippets` (number, optional, default 16): The maximum number of snippets across all URLs. Minimum 1, maximum 100.
+- `maximumNumberOfTokensPerUrl` (number, optional, default 512): The maximum number of tokens per URL. Minimum 512, maximum 8192.
+- `maximumNumberOfSnippetsPerUrl` (number, optional, default 2): The maximum number of snippets per URL. Minimum 1, maximum 100.
+- `responseMode` (enum, optional, default `compact`): `compact` applies Brave's `balanced` relevance filtering plus local snippet filtering/truncation. `full` disables Brave's relevance filtering and returns raw snippets without local filtering or truncation.
+- `maxSnippetChars` (number, optional, default 400): Maximum characters per snippet in compact mode. Minimum 80, maximum 4000.
+- `maxOutputChars` (number, optional, default 8000): Approximate maximum serialized response size in compact mode. Minimum 1000, maximum 100000.
+
+## MCP client compatibility
+
+The server supports MCP revision `2026-07-28` and the `initialize` handshake for `2025-11-25`, `2025-06-18`, `2025-03-26`, `2024-11-05`, and `2024-10-07`. Connect over stdio or use stateless Streamable HTTP at `/mcp`. If your client uses the older HTTP+SSE transport, switch it to Streamable HTTP or stdio. [MCP transport compatibility](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports#backwards-compatibility)
+
+The v2 TypeScript SDK client uses `initialize` by default. Set `versionNegotiation.mode` to `'auto'` to discover `2026-07-28` or to `{ pin: '2026-07-28' }` to require it. [SDK protocol versions](https://ts.sdk.modelcontextprotocol.io/v2/protocol-versions)
 
 ## Contributing
 
-Contributions are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, monorepo structure, and release instructions.
-For UI build workflow details, including the entrypoint orchestrator, see [UI Build Orchestrator](CONTRIBUTING.md#ui-build-orchestrator).
+Contributions are welcome! See [CONTRIBUTING.md](https://github.com/mikechao/brave-search-mcp/blob/main/apps/brave-search-mcp/CONTRIBUTING.md) for development setup, monorepo structure, and release instructions.
+For UI build workflow details, including the entrypoint orchestrator, see [UI Build Orchestrator](https://github.com/mikechao/brave-search-mcp/blob/main/apps/brave-search-mcp/CONTRIBUTING.md#ui-build-orchestrator).
 
 ## Disclaimer
 
