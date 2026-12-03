@@ -158,6 +158,7 @@ export function LocalBusinessCard({
               type="button"
               className={`local-action-btn local-context-btn ${isInContext ? 'local-context-btn--active' : ''}`}
               onClick={handleContextToggle}
+              aria-label={isInContext ? 'Remove from context' : 'Add to context'}
               title={isInContext ? 'In context' : 'Add to context'}
             >
               {isInContext ? <Check width={16} height={16} /> : <Plus width={16} height={16} />}

@@ -1,9 +1,10 @@
 import type { WidgetProps } from '../../widget-props';
-import type { WebSearchData } from './types';
-import { useCallback } from 'react';
+import type { ContextResult, WebSearchData } from './types';
+import { useCallback, useState } from 'react';
 import { TOOL_NAMES } from '#tool-catalog';
 import { useMcpApp } from '../../hooks/useMcpApp';
 import { useMcpSearchPagination } from '../../hooks/useMcpSearchPagination';
+import { stripHtml } from '../shared/sanitize';
 import WebSearchApp from './WebSearchApp';
 
 const APP_INFO = { name: 'Brave Web Search', version: '1.0.0' };
@@ -22,6 +23,7 @@ export default function WebMcpAppMode() {
     sendLog,
     requestDisplayMode,
   } = useMcpApp({ appInfo: APP_INFO });
+  const [contextResults, setContextResults] = useState<ContextResult[]>([]);
   const { currentResult, isLoading, loadPage } = useMcpSearchPagination(
     toolInputs,
     toolResult,
@@ -49,6 +51,27 @@ export default function WebMcpAppMode() {
       });
     },
     [currentData, freshness, justification, loadPage],
+  );
+
+  const handleContextChange = useCallback(
+    (results: ContextResult[]) => {
+      if (!app) return;
+      setContextResults(results);
+
+      const selectedResults = results.map(result => ({
+        ...result,
+        title: stripHtml(result.title),
+        description: stripHtml(result.description),
+      }));
+      app
+        .updateModelContext({
+          content: [
+            { type: 'text', text: `Selected web results\n${JSON.stringify(selectedResults)}` },
+          ],
+        })
+        .catch(err => console.error('Failed to update model context:', err));
+    },
+    [app],
   );
 
   if (error) {
@@ -85,6 +108,8 @@ export default function WebMcpAppMode() {
       isLoading={isLoading}
       isInitialLoading={isInitialLoading}
       loadingQuery={loadingQuery}
+      contextResults={contextResults}
+      onContextChange={handleContextChange}
     />
   );
 }

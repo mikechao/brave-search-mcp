@@ -1,6 +1,6 @@
 import type { WidgetProps } from '../../widget-props';
-import type { LocalSearchData } from './types';
-import { useCallback } from 'react';
+import type { ContextPlace, LocalSearchData } from './types';
+import { useCallback, useState } from 'react';
 import { TOOL_NAMES } from '#tool-catalog';
 import { useMcpApp } from '../../hooks/useMcpApp';
 import { useMcpSearchPagination } from '../../hooks/useMcpSearchPagination';
@@ -22,6 +22,7 @@ export default function LocalMcpAppMode() {
     sendLog,
     requestDisplayMode,
   } = useMcpApp({ appInfo: APP_INFO });
+  const [contextPlaces, setContextPlaces] = useState<ContextPlace[]>([]);
   const { currentResult, isLoading, loadPage } = useMcpSearchPagination(
     toolInputs,
     toolResult,
@@ -47,6 +48,20 @@ export default function LocalMcpAppMode() {
       });
     },
     [currentData, justification, loadPage],
+  );
+
+  const handleContextChange = useCallback(
+    (places: ContextPlace[]) => {
+      if (!app) return;
+      setContextPlaces(places);
+
+      app
+        .updateModelContext({
+          content: [{ type: 'text', text: `Selected places\n${JSON.stringify(places)}` }],
+        })
+        .catch(err => console.error('Failed to update model context:', err));
+    },
+    [app],
   );
 
   if (error) {
@@ -83,6 +98,8 @@ export default function LocalMcpAppMode() {
       isLoading={isLoading}
       isInitialLoading={isInitialLoading}
       loadingQuery={loadingQuery}
+      contextPlaces={contextPlaces}
+      onContextChange={handleContextChange}
     />
   );
 }
