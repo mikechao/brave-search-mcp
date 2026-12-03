@@ -43,7 +43,7 @@
     "node": ">=20.19.0"
   },
   "scripts": {
-    "clean": "shx rm -rf dist build-reports",
+    "clean": "node ../../scripts/clean-directories.mjs dist build-reports",
     "build:sdk": "pnpm -C ../../packages/brave-search run build",
     "prebuild": "pnpm run build:sdk && pnpm run clean",
     "build": "pnpm run build:server && pnpm run build:ui && pnpm run build:analyze:ui",
@@ -73,7 +73,7 @@
     "test:integration": "pnpm run build:test-server && vitest run test/integration",
     "pretest:integration:watch": "pnpm run build:sdk && pnpm run build:server",
     "test:integration:watch": "pnpm run build:test-server && vitest test/integration",
-    "test:coverage": "shx rm -rf coverage && vitest run test/unit --coverage",
+    "test:coverage": "node ../../scripts/clean-directories.mjs coverage && vitest run test/unit --coverage",
     "changeset:version": "pnpm -w run changeset:version"
   },
   "dependencies": {
@@ -101,7 +101,6 @@
     "postcss": "^8.5.10",
     "react": "^19.2.3",
     "react-dom": "^19.2.3",
-    "shx": "^0.4.0",
     "tailwindcss": "^4.1.18",
     "typescript": "7.0.2",
     "vite": "^8.4.0",

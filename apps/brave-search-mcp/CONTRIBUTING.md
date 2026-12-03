@@ -40,8 +40,6 @@ brave-search-mcp/
    pnpm install
    ```
 
-   The workspace approves the `esbuild` and `@swc/core` install scripts in `pnpm-workspace.yaml`.
-
 3. **Build all packages**
 
    ```bash

@@ -44,7 +44,7 @@
     "node": ">=20.10.0"
   },
   "scripts": {
-    "clean": "shx rm -rf dist",
+    "clean": "node ../../scripts/clean-directories.mjs dist",
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -w -p tsconfig.json",
     "lint": "biome check --write .",
@@ -55,7 +55,6 @@
   "dependencies": {},
   "devDependencies": {
     "@types/node": "^22.13.14",
-    "shx": "^0.4.0",
     "typescript": "7.0.2"
   }
 }
