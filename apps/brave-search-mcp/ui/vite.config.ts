@@ -28,6 +28,7 @@ export default defineConfig({
     ],
   },
   build: {
+    modulePreload: { polyfill: false },
     sourcemap: isDevelopment ? 'inline' : undefined,
     cssMinify: !isDevelopment,
     minify: !isDevelopment,
