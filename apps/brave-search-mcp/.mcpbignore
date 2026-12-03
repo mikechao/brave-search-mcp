@@ -7,7 +7,7 @@ src/**
 .vscode/
 .github/
 postcss.config.mjs
-tsup.config.ts
+vite.server.config.ts
 scripts/
 .changeset/
 ui/**
