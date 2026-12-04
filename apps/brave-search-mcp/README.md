@@ -129,6 +129,10 @@ Set `BRAVE_MCP_UI=true` or pass `--ui` to enable search widgets.
 
 See the [Vercel deployment guide](https://github.com/mikechao/brave-search-mcp/blob/main/docs/vercel.md).
 
+### Cloudflare
+
+See the [Cloudflare deployment guide](https://github.com/mikechao/brave-search-mcp/blob/main/docs/cloudflare.md).
+
 ### Environment variables
 
 Set `BRAVE_API_KEY` for every deployment. The other requirements depend on your transport, hosting environment, and authentication method.
