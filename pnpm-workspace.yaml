@@ -4,6 +4,9 @@ packages:
 
 storeDir: .pnpm-store
 
+allowBuilds:
+  workerd: true
+
 overrides:
   # Vite builds with Oxc and Lightning CSS.
   'vite@8>esbuild:peer': '-'

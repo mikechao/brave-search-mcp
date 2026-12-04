@@ -48,7 +48,7 @@ describe('jwt bearer auth helper', () => {
       scopes: ['search:read', 'tools:list'],
     });
     expect(globalThis.fetch).toHaveBeenNthCalledWith(1, new URL(OAUTH_FIXTURE_JWKS_URI), {
-      redirect: 'error',
+      redirect: 'manual',
       signal: expect.any(AbortSignal),
     });
     expect(globalThis.fetch).toHaveBeenCalledOnce();
@@ -189,7 +189,7 @@ describe('jwt bearer auth helper', () => {
         expectedMessage,
       );
       expect(globalThis.fetch).toHaveBeenCalledExactlyOnceWith(new URL(jwksUriWithCredential), {
-        redirect: 'error',
+        redirect: 'manual',
         signal: expect.any(AbortSignal),
       });
     },

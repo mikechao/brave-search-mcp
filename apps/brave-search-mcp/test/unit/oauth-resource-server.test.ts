@@ -105,7 +105,7 @@ describe('oauth resource server auth helper', () => {
         }),
       ).rejects.toThrow('jwks_uri must be an HTTPS URL');
       expect(fetchMock).toHaveBeenCalledExactlyOnceWith(issuer + OAUTH_FIXTURE_DISCOVERY_PATH, {
-        redirect: 'error',
+        redirect: 'manual',
         signal: expect.any(AbortSignal),
       });
     },
@@ -152,7 +152,7 @@ describe('oauth resource server auth helper', () => {
       scopes: ['search:read', 'tools:list'],
     });
     expect(globalThis.fetch).toHaveBeenNthCalledWith(2, new URL(OAUTH_FIXTURE_JWKS_URI), {
-      redirect: 'error',
+      redirect: 'manual',
       signal: expect.any(AbortSignal),
     });
     expect(globalThis.fetch).toHaveBeenCalledTimes(2);
@@ -322,7 +322,7 @@ describe('oauth resource server auth helper', () => {
           }
           if (url === OAUTH_FIXTURE_INTROSPECTION_ENDPOINT) {
             expect(init?.method).toBe('POST');
-            expect(init?.redirect).toBe('error');
+            expect(init?.redirect).toBe('manual');
             const headers = new Headers(init?.headers);
             const params = new URLSearchParams(String(init?.body));
             expect(params.get('token')).toBe(token);
@@ -383,7 +383,7 @@ describe('oauth resource server auth helper', () => {
     ).rejects.toThrow('introspection_endpoint must be an HTTPS URL');
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
       OAUTH_FIXTURE_ISSUER + OAUTH_FIXTURE_DISCOVERY_PATH,
-      { redirect: 'error', signal: expect.any(AbortSignal) },
+      { redirect: 'manual', signal: expect.any(AbortSignal) },
     );
   });
 
@@ -399,7 +399,7 @@ describe('oauth resource server auth helper', () => {
         return jsonResponse(buildOAuthAuthorizationServerMetadata());
       if (url === OAUTH_FIXTURE_JWKS_URI) return jsonResponse(jwtFixtureJwks);
       expect(url).toBe(OAUTH_FIXTURE_INTROSPECTION_ENDPOINT);
-      expect(init?.redirect).toBe('error');
+      expect(init?.redirect).toBe('manual');
       expect(new URLSearchParams(String(init?.body)).get('token')).toBe(token);
       return introspect();
     });

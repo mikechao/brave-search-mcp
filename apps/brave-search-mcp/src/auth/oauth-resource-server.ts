@@ -149,7 +149,7 @@ function createIntrospectionTokenVerifier(
       const parsed: unknown = await withAuthProviderDeadline(async signal => {
         const response = await fetch(endpoint, {
           method: 'POST',
-          redirect: 'error',
+          redirect: 'manual',
           headers,
           body: params.toString(),
           signal,
@@ -273,7 +273,7 @@ async function fetchAuthorizationServerMetadata(
 ): Promise<AuthorizationServerMetadata> {
   let response: Response;
   try {
-    response = await fetch(discoveryUrl, { redirect: 'error', signal });
+    response = await fetch(discoveryUrl, { redirect: 'manual', signal });
   } catch (error) {
     throw new Error(`could not fetch metadata: ${formatError(error)}`);
   }

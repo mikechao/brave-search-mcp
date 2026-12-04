@@ -10,8 +10,6 @@ import type {
   UiSearchToolTarget,
   UiToolSpecConfig,
 } from './ui-config.js';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import {
   RESOURCE_MIME_TYPE,
   registerAppResource,
@@ -19,6 +17,8 @@ import {
 } from '@modelcontextprotocol/ext-apps/server';
 import { withMcpLogger } from './mcp-logging.js';
 import { CHATGPT_MIME_TYPE, OPENAI_WIDGET_DOMAIN } from './ui-config.js';
+
+export type UiBundleReader = (bundlePath: string) => Promise<string>;
 
 interface UiSearchTools {
   image: BraveImageSearchTool;
@@ -30,7 +30,7 @@ interface UiSearchTools {
 
 interface RegisterUiSearchToolsOptions {
   server: McpServer;
-  distDir: string;
+  readUiBundle: UiBundleReader;
   annotations: {
     readOnlyHint: true;
     destructiveHint: false;
@@ -40,7 +40,7 @@ interface RegisterUiSearchToolsOptions {
 }
 
 interface LoadUiBundleOptions {
-  distDir: string;
+  readUiBundle: UiBundleReader;
   resourceUri: string;
   mimeType: string;
   bundlePath: string;
@@ -52,7 +52,7 @@ interface LoadUiBundleOptions {
 
 interface RegisterUiResourceOptions {
   server: McpServer;
-  distDir: string;
+  readUiBundle: UiBundleReader;
   resourceUri: string;
   description: string;
   bundlePath: string;
@@ -88,7 +88,7 @@ function buildResourceMeta({
 }
 
 async function loadUiBundle({
-  distDir,
+  readUiBundle,
   resourceUri,
   mimeType,
   bundlePath,
@@ -97,10 +97,8 @@ async function loadUiBundle({
   openaiWidgetCsp,
   openaiWidgetDomain,
 }: LoadUiBundleOptions): Promise<ReadResourceResult> {
-  const uiPath = path.join(distDir, 'ui', bundlePath);
-
   try {
-    const html = await fs.readFile(uiPath, 'utf-8');
+    const html = await readUiBundle(bundlePath);
     const meta = buildResourceMeta({
       csp,
       openaiWidgetCsp,
@@ -120,14 +118,14 @@ async function loadUiBundle({
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await context.mcpReq
-      .log('warning', `UI bundle missing at ${uiPath}: ${message}`)
+      .log('warning', `UI bundle missing at ${bundlePath}: ${message}`)
       .catch(() => {});
     return {
       contents: [
         {
           uri: resourceUri,
           mimeType,
-          text: `<!doctype html><html><body><pre>Missing UI bundle at ${uiPath}: ${message}</pre></body></html>`,
+          text: `<!doctype html><html><body><pre>Missing UI bundle at ${bundlePath}: ${message}</pre></body></html>`,
         },
       ],
     };
@@ -136,7 +134,7 @@ async function loadUiBundle({
 
 function registerMcpAppResource({
   server,
-  distDir,
+  readUiBundle,
   resourceUri,
   description,
   bundlePath,
@@ -149,7 +147,7 @@ function registerMcpAppResource({
     { mimeType: RESOURCE_MIME_TYPE, description },
     async (_uri, context): Promise<ReadResourceResult> => {
       return loadUiBundle({
-        distDir,
+        readUiBundle,
         resourceUri,
         mimeType: RESOURCE_MIME_TYPE,
         bundlePath,
@@ -162,7 +160,7 @@ function registerMcpAppResource({
 
 function registerChatgptWidgetResource({
   server,
-  distDir,
+  readUiBundle,
   registrationName,
   resourceUri,
   description,
@@ -175,7 +173,7 @@ function registerChatgptWidgetResource({
     { mimeType: CHATGPT_MIME_TYPE, description },
     async (_uri, context): Promise<ReadResourceResult> => {
       return loadUiBundle({
-        distDir,
+        readUiBundle,
         resourceUri,
         mimeType: CHATGPT_MIME_TYPE,
         bundlePath,
@@ -236,7 +234,7 @@ function registerUiTool({
 
 export function registerUiSearchTools({
   server,
-  distDir,
+  readUiBundle,
   annotations,
   tools,
 }: RegisterUiSearchToolsOptions): void {
@@ -247,7 +245,7 @@ export function registerUiSearchTools({
 
     registerMcpAppResource({
       server,
-      distDir,
+      readUiBundle,
       resourceUri: uSpec.mcpAppResourceUri,
       description: uSpec.mcpApp.description,
       bundlePath: uSpec.mcpApp.bundlePath,
@@ -256,7 +254,7 @@ export function registerUiSearchTools({
 
     registerChatgptWidgetResource({
       server,
-      distDir,
+      readUiBundle,
       registrationName: uSpec.chatgptWidget.registrationName,
       resourceUri: uSpec.chatgptResourceUri,
       description: uSpec.chatgptWidget.description,

@@ -6,7 +6,6 @@ import type {
   ToolInterceptorContext,
 } from './tool-helpers.js';
 import { createHash } from 'node:crypto';
-import process from 'node:process';
 
 export interface AuditLoggingConfig {
   auditLoggingEnabled: boolean;

@@ -1,6 +1,8 @@
 import type { CallToolResult, StandardSchemaWithJSON } from '@modelcontextprotocol/server';
 import type { FeatureConfig } from './config-loader.js';
+import type { UiBundleReader } from './server-ui.js';
 import type { LocalWebFallbackExecutor, ToolInterceptor } from './tools/tool-helpers.js';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/server';
@@ -21,6 +23,9 @@ import { UsageGuardrailInterceptor } from './tools/UsageGuardrailInterceptor.js'
 
 const DIST_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 const { version: SERVER_VERSION } = packageJson;
+
+const readLocalUiBundle: UiBundleReader = bundlePath =>
+  readFile(path.join(DIST_DIR, 'ui', bundlePath), 'utf-8');
 
 const READ_ONLY_TOOL_ANNOTATIONS = {
   readOnlyHint: true,
@@ -61,6 +66,7 @@ export class BraveMcpServer {
     isUI: boolean = false,
     braveSearchInstance?: BraveSearch,
     featureConfig: FeatureConfig = createDefaultFeatureConfig(),
+    readUiBundle: UiBundleReader = readLocalUiBundle,
   ) {
     this.server = new McpServer(
       {
@@ -114,7 +120,7 @@ export class BraveMcpServer {
       llmContext,
     };
 
-    this.registerConfiguredTools(isUI);
+    this.registerConfiguredTools(isUI, readUiBundle);
   }
 
   private buildInterceptors(): readonly ToolInterceptor[] {
@@ -145,11 +151,11 @@ export class BraveMcpServer {
     return interceptors;
   }
 
-  private registerConfiguredTools(isUI: boolean): void {
+  private registerConfiguredTools(isUI: boolean, readUiBundle: UiBundleReader): void {
     if (isUI) {
       registerUiSearchTools({
         server: this.server,
-        distDir: DIST_DIR,
+        readUiBundle,
         annotations: READ_ONLY_TOOL_ANNOTATIONS,
         tools: {
           image: this.tools.image,

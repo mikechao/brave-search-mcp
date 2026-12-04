@@ -136,7 +136,11 @@ export async function loadJsonWebKeySet(
   const endpoint = `${jwksUri.origin}${jwksUri.pathname}`;
   let response: Response;
   try {
-    response = await fetch(jwksUri, { redirect: 'error', signal, ...(headers ? { headers } : {}) });
+    response = await fetch(jwksUri, {
+      redirect: 'manual',
+      signal,
+      ...(headers ? { headers } : {}),
+    });
   } catch {
     throw new Error(`could not fetch JWKS from ${endpoint}`);
   }

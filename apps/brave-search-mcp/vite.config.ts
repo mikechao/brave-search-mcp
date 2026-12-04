@@ -1,4 +1,5 @@
 import { Buffer } from 'node:buffer';
+import { execFileSync } from 'node:child_process';
 import { chmod, mkdir, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
@@ -7,6 +8,19 @@ const reportDir = 'build-reports';
 const polling = { usePolling: true };
 // Vite 8.4 reads the legacy chokidar option when configuring Rolldown's watcher.
 const pollingWatch = { watcher: polling, chokidar: polling };
+const nodeModes = new Set(['standalone', 'server', 'watch', 'vercel', 'test']);
+
+function buildSharedInputs(): void {
+  const options = { cwd: import.meta.dirname, stdio: 'inherit' } as const;
+  execFileSync('pnpm', ['run', 'build:sdk'], options);
+  execFileSync('pnpm', ['run', 'build:ui'], options);
+}
+
+const sharedInputs: Plugin = {
+  name: 'build-shared-inputs',
+  configureServer: { order: 'pre', handler: buildSharedInputs },
+  buildApp: { order: 'pre', handler: buildSharedInputs },
+};
 
 function serverArtifacts(report: boolean): Plugin {
   return {
@@ -43,7 +57,16 @@ function serverArtifacts(report: boolean): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(async ({ mode }) => {
+  if (!nodeModes.has(mode)) {
+    const { cloudflare } = await import('@cloudflare/vite-plugin');
+    return {
+      plugins: [sharedInputs, cloudflare()],
+      publicDir: 'dist/ui',
+      build: { outDir: '.cloudflare/build' },
+    };
+  }
+
   const watch = mode === 'watch';
   const vercel = mode === 'vercel';
   const test = mode === 'test';
@@ -58,7 +81,7 @@ export default defineConfig(({ mode }) => {
       : { index: 'src/index.ts' };
 
   return {
-    plugins: server ? [serverArtifacts(!watch)] : [],
+    plugins: [(mode === 'standalone' || vercel) && sharedInputs, server && serverArtifacts(!watch)],
     ssr: vercel ? { external: true } : { noExternal: true },
     build: {
       ssr: true,

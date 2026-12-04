@@ -7,12 +7,15 @@ dist
 build
 .turbo
 .vercel/
+.cloudflare/
 skills-lock.json
 
 # Environment variables
 .env
 .env.local
 .env.*.local
+.dev.vars
+.dev.vars.*
 
 # IDEs and Editors
 .vscode
