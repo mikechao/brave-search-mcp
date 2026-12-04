@@ -203,6 +203,7 @@ overrides:
   rehype-katex@7>katex: 0.18.2
   tinypool@<2.1.2: 2.1.2
   vite-prerender-plugin@<0.5.13: 0.5.13
+  ws@>=8.0.0 <8.23.0: 8.23.0
   yaml: 2.9.0
 
 importers:
@@ -3665,8 +3666,8 @@ packages:
     engines: {node: '>=16'}
     hasBin: true
 
-  ws@8.21.0:
-    resolution: {integrity: sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g==}
+  ws@8.23.0:
+    resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -4150,7 +4151,7 @@ snapshots:
       miniflare: 5.20261129.0-beta(@types/node@22.19.3)
       unenv: 2.0.0-rc.24
       vite: 8.4.0(@types/node@22.19.3)(jiti@2.6.1)(yaml@2.9.0)
-      ws: 8.21.0
+      ws: 8.23.0
     transitivePeerDependencies:
       - '@types/node'
       - bufferutil
@@ -6566,7 +6567,7 @@ snapshots:
       sharp: 0.35.5(@types/node@22.19.3)
       undici: 7.30.2
       workerd: 1.20261127.1
-      ws: 8.21.0
+      ws: 8.23.0
       youch: 4.1.0-beta.10
     transitivePeerDependencies:
       - '@types/node'
@@ -6579,7 +6580,7 @@ snapshots:
       sharp: 0.35.5(@types/node@22.19.3)
       undici: 7.30.2
       workerd: 1.20261129.1
-      ws: 8.21.0
+      ws: 8.23.0
       youch: 4.1.0-beta.10
     transitivePeerDependencies:
       - '@types/node'
@@ -7264,7 +7265,7 @@ snapshots:
       '@cloudflare/workerd-linux-arm64': 1.20261129.1
       '@cloudflare/workerd-windows-64': 1.20261129.1
 
-  ws@8.21.0: {}
+  ws@8.23.0: {}
 
   xml-name-validator@5.0.0: {}
 

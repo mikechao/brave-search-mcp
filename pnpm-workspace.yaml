@@ -30,6 +30,7 @@ overrides:
   'rehype-katex@7>katex': 0.18.2
   tinypool@<2.1.2: 2.1.2
   vite-prerender-plugin@<0.5.13: 0.5.13
+  ws@>=8.0.0 <8.23.0: 8.23.0
   yaml: 2.9.0
 
 minimumReleaseAgeExclude:
