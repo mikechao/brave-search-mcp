@@ -11,7 +11,7 @@
     "clean": "turbo run clean",
     "prepare": "husky install",
     "sync-readme": "node scripts/sync-readme.js",
-    "changeset:version": "changeset version && node apps/brave-search-mcp/scripts/sync-manifest-version.js"
+    "changeset:version": "changeset version && node apps/brave-search-mcp/scripts/sync-manifest-version.js && biome format --write apps/brave-search-mcp/CHANGELOG.md"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",

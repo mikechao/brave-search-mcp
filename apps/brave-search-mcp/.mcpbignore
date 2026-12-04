@@ -20,3 +20,9 @@ test/
 coverage/
 vitest.config.ts
 .test-build/
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+.vercel/
+.cloudflare/
