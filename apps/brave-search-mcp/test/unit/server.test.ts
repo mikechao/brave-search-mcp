@@ -77,7 +77,12 @@ describe('braveMcpServer', () => {
   const originalAuditLogRaw = process.env.BRAVE_MCP_AUDIT_LOG_RAW;
   const originalRequireJustification = process.env.BRAVE_MCP_REQUIRE_JUSTIFICATION;
   const CHATGPT_MIME_TYPE = 'text/html+skybridge';
-  const UI_RESOURCE_EXPECTATIONS = [
+  const OPEN_FREE_MAP_ORIGIN = 'https://tiles.openfreemap.org';
+  const UI_RESOURCE_EXPECTATIONS: ReadonlyArray<{
+    uri: string;
+    mimeType: string;
+    meta?: Record<string, unknown>;
+  }> = [
     { uri: UI_RESOURCES.image.mcpApp, mimeType: RESOURCE_MIME_TYPE },
     { uri: UI_RESOURCES.image.chatgpt, mimeType: CHATGPT_MIME_TYPE },
     { uri: UI_RESOURCES.news.mcpApp, mimeType: RESOURCE_MIME_TYPE },
@@ -86,9 +91,29 @@ describe('braveMcpServer', () => {
     { uri: UI_RESOURCES.video.chatgpt, mimeType: CHATGPT_MIME_TYPE },
     { uri: UI_RESOURCES.web.mcpApp, mimeType: RESOURCE_MIME_TYPE },
     { uri: UI_RESOURCES.web.chatgpt, mimeType: CHATGPT_MIME_TYPE },
-    { uri: UI_RESOURCES.local.mcpApp, mimeType: RESOURCE_MIME_TYPE },
-    { uri: UI_RESOURCES.local.chatgpt, mimeType: CHATGPT_MIME_TYPE },
-  ] as const;
+    {
+      uri: UI_RESOURCES.local.mcpApp,
+      mimeType: RESOURCE_MIME_TYPE,
+      meta: {
+        ui: {
+          csp: {
+            connectDomains: expect.arrayContaining([OPEN_FREE_MAP_ORIGIN]),
+            resourceDomains: expect.arrayContaining([OPEN_FREE_MAP_ORIGIN]),
+          },
+        },
+      },
+    },
+    {
+      uri: UI_RESOURCES.local.chatgpt,
+      mimeType: CHATGPT_MIME_TYPE,
+      meta: {
+        'openai/widgetCSP': {
+          connect_domains: expect.arrayContaining([OPEN_FREE_MAP_ORIGIN]),
+          resource_domains: expect.arrayContaining([OPEN_FREE_MAP_ORIGIN]),
+        },
+      },
+    },
+  ];
 
   beforeEach(() => {
     delete process.env.BRAVE_MCP_AUDIT_LOG;
@@ -810,7 +835,7 @@ describe('braveMcpServer', () => {
   });
 
   describe('ui resource callbacks', () => {
-    for (const { uri, mimeType } of UI_RESOURCE_EXPECTATIONS) {
+    for (const { uri, mimeType, meta } of UI_RESOURCE_EXPECTATIONS) {
       it(`should return ReadResourceResult for "${uri}"`, async () => {
         const uiServer = () =>
           new BraveMcpServer(
@@ -837,6 +862,7 @@ describe('braveMcpServer', () => {
             throw new TypeError(`Expected text resource content for URI "${uri}"`);
           }
           expect(content.text).not.toContain('Missing UI bundle at');
+          if (meta) expect(content._meta).toMatchObject(meta);
         } finally {
           await close();
         }

@@ -1,3 +1,5 @@
+@import "ol/ol.css";
+
 /* ========================================
    Local Search Widget Styles (Split View)
    ======================================== */
@@ -54,10 +56,19 @@
   z-index: 0;
 }
 
-/* pigeon-maps creates its own inner div — make it fill the wrapper */
-.local-map-container > div {
-  width: 100% !important;
-  height: 100% !important;
+.local-map-status {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 65%;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--bg-card);
+  color: var(--muted);
+  font-size: 12px;
+  pointer-events: none;
 }
 
 .local-map-empty {
@@ -362,6 +373,8 @@ html[data-theme="dark"] .local-card--selected {
 .local-map-marker {
   background: transparent;
   border: none;
+  padding: 0;
+  cursor: pointer;
 }
 
 .local-map-marker-inner {
@@ -402,21 +415,14 @@ html[data-theme="dark"] .local-card--selected {
 .local-map-popup {
   font-size: 12px;
   line-height: 1.4;
-}
-
-/* Popup rendered as a pigeon-maps Overlay - float above the anchor point */
-.local-map-popup--overlay {
   background: var(--bg-card, #fff);
   border: 1px solid var(--border, #ddd);
   border-radius: 6px;
   padding: 8px 10px;
+  width: max-content;
   min-width: 140px;
   max-width: 220px;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
-  transform: translate(-50%, calc(-100% - 14px));
-  pointer-events: none;
-  white-space: normal;
-  z-index: 10;
 }
 
 .local-map-popup strong {

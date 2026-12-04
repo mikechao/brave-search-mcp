@@ -18,6 +18,8 @@ import {
   webSearchOutputSchema,
 } from './tool-helpers.js';
 
+const OPEN_FREE_MAP_ORIGIN = 'https://tiles.openfreemap.org';
+
 const localSearchInputSchema = z.object({
   query: z.string().describe("Local search query (e.g. 'pizza near Central Park')"),
   count: z
@@ -87,13 +89,8 @@ export class BraveLocalSearchTool {
       description: 'Brave Local Search UI (MCP-APP)',
       bundlePath: 'src/lib/local/mcp-app.html',
       csp: {
-        resourceDomains: [
-          'https://tile.openstreetmap.org',
-          'https://a.tile.openstreetmap.org',
-          'https://b.tile.openstreetmap.org',
-          'https://c.tile.openstreetmap.org',
-          OPENAI_CDN_RESOURCE_DOMAIN,
-        ],
+        connectDomains: [OPEN_FREE_MAP_ORIGIN],
+        resourceDomains: [OPEN_FREE_MAP_ORIGIN, OPENAI_CDN_RESOURCE_DOMAIN],
       },
     },
     chatgptWidget: {
@@ -101,13 +98,8 @@ export class BraveLocalSearchTool {
       description: 'Brave Local Search Widget (ChatGPT)',
       bundlePath: 'src/lib/local/chatgpt-app.html',
       csp: {
-        resource_domains: [
-          'https://tile.openstreetmap.org',
-          'https://a.tile.openstreetmap.org',
-          'https://b.tile.openstreetmap.org',
-          'https://c.tile.openstreetmap.org',
-          OPENAI_CDN_RESOURCE_DOMAIN,
-        ],
+        connect_domains: [OPEN_FREE_MAP_ORIGIN],
+        resource_domains: [OPEN_FREE_MAP_ORIGIN, OPENAI_CDN_RESOURCE_DOMAIN],
       },
     },
     toolMeta: {

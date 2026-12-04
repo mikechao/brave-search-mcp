@@ -257,7 +257,6 @@ export default function LocalSearchApp({
                   items={items}
                   selectedIndex={selectedIndex}
                   onSelectIndex={handleSelectFromMap}
-                  displayMode={displayMode}
                   contextPlaces={contextPlaces}
                 />
               </Suspense>

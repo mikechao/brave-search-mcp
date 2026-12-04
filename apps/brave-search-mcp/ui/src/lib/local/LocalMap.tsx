@@ -1,61 +1,68 @@
-/**
- * LocalMap - pigeon-maps component with business markers and persistent context pins
- */
+import type { ReactNode } from 'react';
 import type { ContextPlace, LocalBusinessItem } from './types';
-import { Marker, Overlay, Map as PigeonMap } from 'pigeon-maps';
-import { useCallback, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { defaults as defaultControls } from 'ol/control/defaults.js';
+import { boundingExtent } from 'ol/extent.js';
+import { defaults as defaultInteractions } from 'ol/interaction/defaults.js';
+import LayerGroup from 'ol/layer/Group.js';
+import OpenLayersMap from 'ol/Map.js';
+import Overlay from 'ol/Overlay.js';
+import { fromLonLat } from 'ol/proj.js';
+import View from 'ol/View.js';
+import { apply } from 'ol-mapbox-style';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
+const MAP_STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const EMPTY_CONTEXT_PLACES: ContextPlace[] = [];
-
-/**
- * Calculate center and zoom level to fit a set of coordinates into view.
- * Uses standard OSM tile math: at zoom Z, width covers 360/2^Z degrees.
- * Assumes ~600px map width and adds 1 level of padding.
- */
-function fitBoundsToCoords(coords: [number, number][]): { center: [number, number]; zoom: number } {
-  if (coords.length === 0) return { center: [37.7749, -122.4194], zoom: 11 };
-  if (coords.length === 1) return { center: coords[0], zoom: 14 };
-
-  const lats = coords.map(([lat]) => lat);
-  const lngs = coords.map(([, lng]) => lng);
-  const minLat = Math.min(...lats);
-  const maxLat = Math.max(...lats);
-  const minLng = Math.min(...lngs);
-  const maxLng = Math.max(...lngs);
-
-  const center: [number, number] = [(minLat + maxLat) / 2, (minLng + maxLng) / 2];
-  const latSpan = maxLat - minLat || 0.005;
-  const lngSpan = maxLng - minLng || 0.005;
-
-  // Approx map size 600×400 px; use the more constrained axis
-  const zoomLng = Math.log2(((600 / 256) * 360) / lngSpan);
-  const zoomLat = Math.log2(((400 / 256) * 180) / latSpan);
-  const zoom = Math.min(15, Math.max(1, Math.floor(Math.min(zoomLng, zoomLat)) - 1));
-
-  return { center, zoom };
-}
-
-interface MapState {
-  openPopupKey: string | null;
-}
-
-type MapAction = { type: 'openPopup'; key: string } | { type: 'closePopup' };
-
-function mapReducer(_state: MapState, action: MapAction): MapState {
-  switch (action.type) {
-    case 'openPopup':
-      return { openPopupKey: action.key };
-    case 'closePopup':
-      return { openPopupKey: null };
-  }
-}
 
 interface LocalMapProps {
   items: LocalBusinessItem[];
   selectedIndex: number | null;
   onSelectIndex: (index: number) => void;
-  displayMode?: string;
   contextPlaces?: ContextPlace[];
+}
+
+interface PlacePin {
+  key: string;
+  place: ContextPlace;
+  index?: number;
+  inContext: boolean;
+  position: number[];
+}
+
+function PlaceOverlay({
+  map,
+  position: [x, y],
+  popup = false,
+  children,
+}: {
+  map: OpenLayersMap;
+  position: number[];
+  popup?: boolean;
+  children: ReactNode;
+}) {
+  const [element] = useState(() => document.createElement('div'));
+
+  useEffect(() => {
+    const pixel = popup ? map.getPixelFromCoordinate([x, y]) : null;
+    const showBelow = pixel && pixel[1] < (map.getSize()?.[1] ?? 0) / 2;
+    const overlay = new Overlay({
+      element,
+      position: [x, y],
+      positioning: popup ? (showBelow ? 'top-center' : 'bottom-center') : 'center-center',
+      offset: [0, popup ? (showBelow ? 20 : -20) : 0],
+      autoPan: popup,
+      // Draw the popup above marker overlays. The marker buttons receive their own clicks.
+      insertFirst: !popup,
+    });
+    map.addOverlay(overlay);
+
+    return () => {
+      map.removeOverlay(overlay);
+    };
+  }, [element, map, popup, x, y]);
+
+  return createPortal(children, element);
 }
 
 export function LocalMap({
@@ -64,171 +71,149 @@ export function LocalMap({
   onSelectIndex,
   contextPlaces = EMPTY_CONTEXT_PLACES,
 }: LocalMapProps) {
-  const [{ openPopupKey }, dispatch] = useReducer(mapReducer, { openPopupKey: null });
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
+  const containerRef = useRef<HTMLElement>(null);
+  const [map, setMap] = useState<OpenLayersMap | null>(null);
+  const [openPopupKey, setOpenPopupKey] = useState<string | null>(null);
+  const [baseMapFailed, setBaseMapFailed] = useState(false);
 
-  const handleContainerRef = useCallback((node: HTMLDivElement | null) => {
-    containerRef.current = node;
-    if (!node) return;
+  const placeKey = (place: ContextPlace) => `${place.name}-${place.address}`;
+  const itemKeys = new Set(items.map(placeKey));
+  const contextKeys = new Set(contextPlaces.map(placeKey));
+  const pins: PlacePin[] = [];
 
-    const rect = node.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0) {
-      setDimensions(prev => {
-        if (prev) return prev;
-        return { width: rect.width, height: rect.height };
-      });
-    }
-  }, []);
-
-  useLayoutEffect(() => {
-    if (!containerRef.current) return;
-
-    const resizeObserver = new ResizeObserver(entries => {
-      for (const entry of entries) {
-        const { width, height } = entry.contentRect;
-        if (width > 0 && height > 0) {
-          setDimensions(prev => {
-            // Avoid unnecessary re-renders if dimensions are very similar (e.g. 0.Xpx difference)
-            if (prev && Math.abs(prev.width - width) < 1 && Math.abs(prev.height - height) < 1) {
-              return prev;
-            }
-            return { width, height };
-          });
-        }
-      }
+  items.forEach((item, index) => {
+    if (!item.coordinates) return;
+    const [lat, lon] = item.coordinates;
+    const key = placeKey(item);
+    pins.push({
+      key: `current-${item.id ?? key}-${index}`,
+      place: item,
+      index,
+      inContext: contextKeys.has(key),
+      position: fromLonLat([lon, lat]),
     });
+  });
 
-    resizeObserver.observe(containerRef.current);
-
-    return () => resizeObserver.disconnect();
-  }, []);
-
-  const itemKeySet = useMemo(() => {
-    return new Set(items.map(item => `${item.name}-${item.address}`));
-  }, [items]);
-
-  // Context places that are NOT on the current page (need separate markers)
-  const offPageContextPlaces = useMemo(() => {
-    return contextPlaces.filter(p => p.coordinates && !itemKeySet.has(`${p.name}-${p.address}`));
-  }, [contextPlaces, itemKeySet]);
-
-  const allCoords = useMemo(() => {
-    const coords: [number, number][] = [];
-    for (const item of items) {
-      if (item.coordinates) coords.push(item.coordinates);
-    }
-    for (const p of offPageContextPlaces) {
-      if (p.coordinates) coords.push(p.coordinates);
-    }
-    return coords;
-  }, [items, offPageContextPlaces]);
-
-  const initialFit = useMemo(() => fitBoundsToCoords(allCoords), [allCoords]);
-  const coordsKey = allCoords.map(c => c.join(',')).join('|');
-
-  const isInContext = (name: string, address: string) =>
-    contextPlaces.some(p => `${p.name}-${p.address}` === `${name}-${address}`);
-
-  if (allCoords.length === 0 && items.length === 0) {
-    return (
-      <div className="local-map-empty">
-        <p>No location data available</p>
-      </div>
-    );
+  for (const place of contextPlaces) {
+    const key = placeKey(place);
+    if (!place.coordinates || itemKeys.has(key)) continue;
+    const [lat, lon] = place.coordinates;
+    pins.push({
+      key: `context-${key}`,
+      place,
+      inContext: true,
+      position: fromLonLat([lon, lat]),
+    });
   }
 
+  const [minX, minY, maxX, maxY] = boundingExtent(pins.map(pin => pin.position));
+  const hasPins = pins.length > 0;
+  const popupPin = pins.find(pin => pin.key === openPopupKey);
+
+  useEffect(() => {
+    const target = containerRef.current;
+    if (!target) return;
+
+    const baseMap = new LayerGroup();
+    const instance = new OpenLayersMap({
+      target,
+      layers: [baseMap],
+      view: new View({ minZoom: 1 }),
+      controls: defaultControls({ attributionOptions: { collapsible: false }, rotate: false }),
+      interactions: defaultInteractions({ altShiftDragRotate: false, pinchRotate: false }),
+    });
+    instance.on('click', () => setOpenPopupKey(null));
+    setMap(instance);
+
+    let disposed = false;
+    // Use browser fonts for map labels so the sandbox only needs the tile provider.
+    void apply(baseMap, MAP_STYLE_URL, { webfonts: false }).catch(() => {
+      if (!disposed) setBaseMapFailed(true);
+    });
+
+    return () => {
+      disposed = true;
+      instance.dispose();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!map || !hasPins) return;
+
+    const fitPins = () => {
+      const size = map.getSize();
+      if (!size || size[0] <= 0 || size[1] <= 0) return;
+
+      const view = map.getView();
+      if (minX === maxX && minY === maxY) {
+        view.setCenter([minX, minY]);
+        view.setZoom(14);
+      } else {
+        const padding = Math.min(40, size[0] / 4, size[1] / 4);
+        view.fit([minX, minY, maxX, maxY], {
+          size,
+          maxZoom: 15,
+          padding: [padding, padding, padding, padding],
+        });
+      }
+    };
+
+    map.on('change:size', fitPins);
+    fitPins();
+    return () => map.un('change:size', fitPins);
+  }, [map, hasPins, minX, minY, maxX, maxY]);
+
   return (
-    <div className="local-map-container" ref={handleContainerRef}>
-      {!!dimensions && (
-        <PigeonMap
-          key={coordsKey}
-          width={dimensions.width}
-          height={dimensions.height}
-          defaultCenter={initialFit.center}
-          defaultZoom={initialFit.zoom}
-          onClick={() => dispatch({ type: 'closePopup' })}
-        >
-          {/* Current page items */}
-          {items.flatMap((item, index) => {
-            if (!item.coordinates) return [];
-            const [lat, lng] = item.coordinates;
-            const isSelected = selectedIndex === index;
-            const inContext = isInContext(item.name, item.address);
-            const popupKey = `current-${item.id ?? `${item.name}-${item.address}`}`;
-
-            const marker = (
-              <Marker
-                key={`marker-${popupKey}`}
-                anchor={[lat, lng]}
-                onClick={() => {
-                  onSelectIndex(index);
-                  dispatch({ type: 'openPopup', key: popupKey });
-                }}
-              >
-                <div
-                  className={[
-                    'local-map-marker',
-                    isSelected ? 'local-map-marker--selected' : '',
-                    inContext ? 'local-map-marker--context' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                >
-                  <div className="local-map-marker-inner">{index + 1}</div>
-                </div>
-              </Marker>
-            );
-
-            const overlay =
-              openPopupKey === popupKey ? (
-                <Overlay key={`overlay-${popupKey}`} anchor={[lat, lng]} offset={[0, 0]}>
-                  <div className="local-map-popup local-map-popup--overlay">
-                    <strong>{item.name}</strong>
-                    {item.rating && <div>★{item.rating.toFixed(1)}</div>}
-                    <div>{item.address}</div>
-                    {inContext && <div className="local-map-popup-context">✓ In context</div>}
-                  </div>
-                </Overlay>
-              ) : null;
-
-            return [marker, overlay];
-          })}
-
-          {/* Context places NOT on the current page */}
-          {offPageContextPlaces.flatMap(place => {
-            if (!place.coordinates) return [];
-            const [lat, lng] = place.coordinates;
-            const popupKey = `context-${place.name}-${place.address}`;
-
-            const marker = (
-              <Marker
-                key={`marker-${popupKey}`}
-                anchor={[lat, lng]}
-                onClick={() => dispatch({ type: 'openPopup', key: popupKey })}
-              >
-                <div className="local-map-marker local-map-marker--context-only">
-                  <div className="local-map-marker-inner">✓</div>
-                </div>
-              </Marker>
-            );
-
-            const overlay =
-              openPopupKey === popupKey ? (
-                <Overlay key={`overlay-${popupKey}`} anchor={[lat, lng]} offset={[0, 0]}>
-                  <div className="local-map-popup local-map-popup--overlay">
-                    <strong>{place.name}</strong>
-                    {place.rating && <div>★{place.rating.toFixed(1)}</div>}
-                    <div>{place.address}</div>
-                    <div className="local-map-popup-context">✓ In context</div>
-                  </div>
-                </Overlay>
-              ) : null;
-
-            return [marker, overlay];
-          })}
-        </PigeonMap>
+    <>
+      <section
+        className="local-map-container"
+        ref={containerRef}
+        aria-label="Map of local places"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: OpenLayers handles keyboard pan and zoom on this target.
+        tabIndex={0}
+      />
+      {baseMapFailed && (
+        <div className="local-map-status" role="status">
+          Map tiles are unavailable.
+        </div>
       )}
-    </div>
+      {map &&
+        pins.map(({ key, place, index, inContext, position }) => (
+          <PlaceOverlay key={key} map={map} position={position}>
+            <button
+              type="button"
+              aria-label={place.name}
+              aria-expanded={openPopupKey === key}
+              className={[
+                'local-map-marker',
+                index === selectedIndex ? 'local-map-marker--selected' : '',
+                index === undefined ? 'local-map-marker--context-only' : '',
+                index !== undefined && inContext ? 'local-map-marker--context' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              onPointerDown={event => event.stopPropagation()}
+              onClick={() => {
+                if (index !== undefined) onSelectIndex(index);
+                setOpenPopupKey(key);
+              }}
+            >
+              <span className="local-map-marker-inner">
+                {index === undefined ? '✓' : index + 1}
+              </span>
+            </button>
+          </PlaceOverlay>
+        ))}
+      {map && popupPin && (
+        <PlaceOverlay map={map} position={popupPin.position} popup>
+          <div className="local-map-popup">
+            <strong>{popupPin.place.name}</strong>
+            {popupPin.place.rating && <div>★{popupPin.place.rating.toFixed(1)}</div>}
+            <div>{popupPin.place.address}</div>
+            {popupPin.inContext && <div className="local-map-popup-context">✓ In context</div>}
+          </div>
+        </PlaceOverlay>
+      )}
+    </>
   );
 }
