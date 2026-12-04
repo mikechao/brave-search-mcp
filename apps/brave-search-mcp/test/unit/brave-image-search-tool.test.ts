@@ -166,9 +166,12 @@ describe('braveImageSearchTool', () => {
 
     const text = getFirstTextContent(result);
     expect(text).toContain('Found 1 image results for "landscape".');
+    expect(text).toContain('The individual results are initially visible only to the user');
+    expect(text).toContain('click the + icon on an image to share its details');
     expect(text).toContain(
-      'IMPORTANT: You CANNOT see the image titles, sources, URLs, metadata, or pixel contents.',
+      'Describe its appearance only if you receive the actual image in context.',
     );
+    expect(text).toContain('ask them to attach the image directly');
     const structured = getMetaStructuredContent(result);
     expect(structured).toEqual({
       query: 'landscape',

@@ -147,12 +147,10 @@ export class BraveImageSearchTool {
     }
     const widgetText = this.isUI
       ? `Found ${imageItems.length} image results for "${query}". ` +
-        'IMPORTANT: You CANNOT see the image titles, sources, URLs, metadata, or pixel contents. ' +
-        'The user sees an image widget, but you have NO information about the individual results. ' +
-        'Do NOT claim to recognize, describe, or analyze any image from this result set. ' +
-        'Simply tell the user the images are displayed in the widget and wait for them to share details. ' +
-        'Tell the user to click the + icon on any image to add it to the conversation, ' +
-        'then you will be able to discuss that specific image.'
+        'The individual results are initially visible only to the user in the widget. ' +
+        'Tell the user they can click the + icon on an image to share its details. ' +
+        'The client may also share the image itself. Describe its appearance only if you receive the actual image in context. ' +
+        'If the user asks about its appearance and you receive only its details, ask them to attach the image directly.'
       : undefined;
     return buildSearchToolResult(
       { query, count: imageItems.length, items: imageItems },

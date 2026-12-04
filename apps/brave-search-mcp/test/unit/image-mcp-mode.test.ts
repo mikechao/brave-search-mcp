@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { McpUiHostCapabilities } from '@modelcontextprotocol/ext-apps';
 import type { ImageSearchAppProps } from '../../ui/src/lib/image/ImageSearchApp.js';
 import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -7,12 +8,15 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockState = vi.hoisted(() => {
-  const updateModelContext = vi.fn();
+  const app = {
+    getHostCapabilities: vi.fn<() => McpUiHostCapabilities>(),
+    updateModelContext: vi.fn(),
+  };
   return {
     capturedProps: null as ImageSearchAppProps | null,
-    updateModelContext,
+    app,
     useMcpAppReturn: {
-      app: { updateModelContext },
+      app,
       error: null,
       toolInputs: { query: 'northern lights' },
       toolInputsPartial: null,
@@ -66,11 +70,11 @@ describe('imageMcpMode', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.resetModules();
-    mockState.updateModelContext.mockReset().mockResolvedValue({});
+    mockState.app.getHostCapabilities.mockReset().mockReturnValue({});
+    mockState.app.updateModelContext.mockReset().mockResolvedValue({});
     mockState.capturedProps = null;
     mockState.useMcpAppReturn = {
       ...mockState.useMcpAppReturn,
-      app: { updateModelContext: mockState.updateModelContext },
       error: null,
       toolInputs: { query: 'northern lights' },
       toolInputsPartial: null,
@@ -109,7 +113,45 @@ describe('imageMcpMode', () => {
     expect(mockState.capturedProps?.isInitialLoading).toBe(false);
   });
 
-  it('keeps an image selected when removal is rejected and removes it on retry', async () => {
+  it.each<McpUiHostCapabilities>([{}, { updateModelContext: { text: {} } }])(
+    'sends image details without downloading bytes with host capabilities %j',
+    async capabilities => {
+      mockState.app.getHostCapabilities.mockReturnValue(capabilities);
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+      const fetchImage = vi.fn();
+      vi.stubGlobal('fetch', fetchImage);
+      const ImageMcpMode = await importImageMcpMode();
+      const root = createRoot(document.createElement('div'));
+      const image = mockState.useMcpAppReturn.toolResult._meta.structuredContent.items[0];
+
+      try {
+        await act(async () => root.render(createElement(ImageMcpMode)));
+        const onContextChange = mockState.capturedProps!.onContextChange!;
+        await act(async () => onContextChange([image]));
+
+        expect(fetchImage).not.toHaveBeenCalled();
+        expect(mockState.app.updateModelContext).toHaveBeenCalledExactlyOnceWith({
+          content: [
+            {
+              type: 'text',
+              text: expect.stringContaining(
+                `Title: ${image.title}\nSource: ${image.source}\nPage URL: ${image.pageUrl}\nImage URL: ${image.imageUrl}`,
+              ),
+            },
+          ],
+        });
+        expect(mockState.capturedProps?.contextImages).toEqual([image]);
+      } finally {
+        await act(async () => root.unmount());
+      }
+    },
+  );
+
+  it('tries image data on a compatible host and falls back to text if rejected', async () => {
+    mockState.app.getHostCapabilities.mockReturnValue({
+      updateModelContext: { text: {}, image: {} },
+    });
+    mockState.app.updateModelContext.mockRejectedValueOnce(new Error('Image rejected'));
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     vi.stubGlobal(
       'fetch',
@@ -128,20 +170,45 @@ describe('imageMcpMode', () => {
 
     try {
       await act(async () => root.render(createElement(ImageMcpMode)));
+      await act(async () => mockState.capturedProps!.onContextChange!([image]));
+      const metadata = { type: 'text', text: expect.stringContaining(image.imageUrl) };
+      expect(mockState.app.updateModelContext).toHaveBeenNthCalledWith(
+        1,
+        {
+          content: [metadata, { type: 'image', data: 'AQ==', mimeType: 'image/png' }],
+        },
+        { timeout: expect.any(Number) },
+      );
+      expect(mockState.app.updateModelContext).toHaveBeenNthCalledWith(2, { content: [metadata] });
+      expect(mockState.capturedProps?.contextImages).toEqual([image]);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it('keeps an image selected when removal is rejected and removes it on retry', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const ImageMcpMode = await importImageMcpMode();
+    const root = createRoot(document.createElement('div'));
+    const image = mockState.useMcpAppReturn.toolResult._meta.structuredContent.items[0];
+
+    try {
+      await act(async () => root.render(createElement(ImageMcpMode)));
       const onContextChange = mockState.capturedProps!.onContextChange!;
       await act(async () => onContextChange([image]));
       expect(mockState.capturedProps?.contextImages).toEqual([image]);
 
       const rejection = new Error('Host rejected removal');
-      mockState.updateModelContext
-        .mockRejectedValueOnce(rejection)
-        .mockRejectedValueOnce(rejection);
+      mockState.app.updateModelContext.mockRejectedValueOnce(rejection);
       await act(async () => {
         await expect(onContextChange([])).rejects.toThrow(rejection.message);
       });
       expect(mockState.capturedProps?.contextImages).toEqual([image]);
 
       await act(async () => onContextChange([]));
+      expect(mockState.app.updateModelContext).toHaveBeenLastCalledWith({
+        content: [{ type: 'text', text: 'No images selected.' }],
+      });
       expect(mockState.capturedProps?.contextImages).toEqual([]);
     } finally {
       await act(async () => root.unmount());

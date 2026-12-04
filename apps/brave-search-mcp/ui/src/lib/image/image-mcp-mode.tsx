@@ -12,6 +12,7 @@ interface ImageToolInput extends Record<string, unknown> {
 
 const APP_INFO = { name: 'Brave Image Search', version: '1.0.0' };
 const MODEL_SUPPORTED_MIME_TYPES = new Set(['image/png', 'image/jpeg']);
+const IMAGE_CONTEXT_TIMEOUT_MS = 5_000;
 
 async function blobToBase64(blob: Blob): Promise<string> {
   const buffer = await blob.arrayBuffer();
@@ -96,7 +97,10 @@ export default function ImageMcpAppMode() {
       const textOnlyContent: ContentBlock[] = [{ type: 'text', text: contentText }];
       const contentWithImages: ContentBlock[] = [...textOnlyContent];
 
-      if (images.length > 0) {
+      // Hosts can accept text context without advertising image support or any context capability.
+      const supportsImageContext =
+        app.getHostCapabilities()?.updateModelContext?.image !== undefined;
+      if (images.length > 0 && supportsImageContext) {
         const imageBlocks = await Promise.all(
           images.map(async image => {
             const cached = imageContentCacheRef.current[image.imageUrl];
@@ -109,7 +113,9 @@ export default function ImageMcpAppMode() {
             }
 
             try {
-              const response = await fetch(image.imageUrl);
+              const response = await fetch(image.imageUrl, {
+                signal: AbortSignal.timeout(IMAGE_CONTEXT_TIMEOUT_MS),
+              });
               if (!response.ok) {
                 throw new Error(`Image download failed with status ${response.status}`);
               }
@@ -141,18 +147,19 @@ export default function ImageMcpAppMode() {
         }
       }
 
-      try {
-        await app.updateModelContext({
-          content: contentWithImages,
-        });
-      } catch (err) {
-        console.warn(
-          'Host rejected image context payload, falling back to text-only context.',
-          err,
-        );
-        await app.updateModelContext({
-          content: textOnlyContent,
-        });
+      if (contentWithImages.length > textOnlyContent.length) {
+        try {
+          await app.updateModelContext(
+            { content: contentWithImages },
+            { timeout: IMAGE_CONTEXT_TIMEOUT_MS },
+          );
+        } catch (err) {
+          if (sequence !== contextUpdateSequenceRef.current) return;
+          console.warn('Could not send image bytes, falling back to text-only context.', err);
+          await app.updateModelContext({ content: textOnlyContent });
+        }
+      } else {
+        await app.updateModelContext({ content: textOnlyContent });
       }
 
       if (sequence === contextUpdateSequenceRef.current) {
