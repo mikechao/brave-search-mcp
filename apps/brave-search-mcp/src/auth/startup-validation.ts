@@ -14,12 +14,16 @@ export function warnIgnoredHttpAuthEnv(
   env: NodeJS.ProcessEnv,
   warn: (message: string) => void,
 ): void {
-  const hasHttpAuthEnv =
-    env.BRAVE_MCP_HTTP_API_KEY !== undefined ||
-    env.BRAVE_MCP_REQUIRE_AUTH !== undefined ||
-    env.BRAVE_MCP_JWKS_URI !== undefined ||
-    Object.keys(env).some(
-      name => name.startsWith('BRAVE_MCP_AUTH_') || name.startsWith('BRAVE_MCP_OAUTH_'),
-    );
-  if (hasHttpAuthEnv) warn('Warning: HTTP auth configuration is ignored in stdio mode');
+  if (Object.entries(env).some(([name, value]) => value !== undefined && isHttpAuthEnvName(name)))
+    warn('Warning: HTTP auth configuration is ignored in stdio mode');
+}
+
+export function isHttpAuthEnvName(name: string): boolean {
+  return (
+    name === 'BRAVE_MCP_HTTP_API_KEY' ||
+    name === 'BRAVE_MCP_REQUIRE_AUTH' ||
+    name === 'BRAVE_MCP_JWKS_URI' ||
+    name.startsWith('BRAVE_MCP_AUTH_') ||
+    name.startsWith('BRAVE_MCP_OAUTH_')
+  );
 }
