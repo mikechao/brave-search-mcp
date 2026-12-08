@@ -38,7 +38,7 @@ const mockState = vi.hoisted(() => {
       },
       hostContext: null,
       callServerTool: vi.fn(),
-      sendMessage: vi.fn(),
+      sendMessage: undefined as ImageSearchAppProps['sendMessage'],
       openLink: vi.fn(async () => ({ isError: false })),
       sendLog: vi.fn(async () => {}),
       requestDisplayMode: vi.fn(async () => 'inline'),
@@ -95,6 +95,7 @@ describe('imageMcpMode', () => {
         },
       },
       hostContext: null,
+      sendMessage: undefined,
     };
   });
 
@@ -186,8 +187,9 @@ describe('imageMcpMode', () => {
     }
   });
 
-  it('keeps an image selected when removal is rejected and removes it on retry', async () => {
+  it('removes the image from the local selection even if the host rejects clearing context', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ImageMcpMode = await importImageMcpMode();
     const root = createRoot(document.createElement('div'));
     const image = mockState.useMcpAppReturn.toolResult._meta.structuredContent.items[0];
@@ -200,16 +202,30 @@ describe('imageMcpMode', () => {
 
       const rejection = new Error('Host rejected removal');
       mockState.app.updateModelContext.mockRejectedValueOnce(rejection);
-      await act(async () => {
-        await expect(onContextChange([])).rejects.toThrow(rejection.message);
-      });
-      expect(mockState.capturedProps?.contextImages).toEqual([image]);
-
       await act(async () => onContextChange([]));
       expect(mockState.app.updateModelContext).toHaveBeenLastCalledWith({
         content: [{ type: 'text', text: 'No images selected.' }],
       });
       expect(mockState.capturedProps?.contextImages).toEqual([]);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  });
+
+  it('keeps a selection available to send when the host rejects silent image context', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    mockState.app.updateModelContext.mockRejectedValueOnce(new Error('Context rejected'));
+    mockState.useMcpAppReturn.sendMessage = vi.fn(async () => ({}));
+    const ImageMcpMode = await importImageMcpMode();
+    const root = createRoot(document.createElement('div'));
+    const image = mockState.useMcpAppReturn.toolResult._meta.structuredContent.items[0];
+
+    try {
+      await act(async () => root.render(createElement(ImageMcpMode)));
+      await act(async () => mockState.capturedProps!.onContextChange!([image]));
+      expect(mockState.capturedProps?.contextImages).toEqual([image]);
+      expect(mockState.useMcpAppReturn.sendMessage).not.toHaveBeenCalled();
     } finally {
       await act(async () => root.unmount());
     }

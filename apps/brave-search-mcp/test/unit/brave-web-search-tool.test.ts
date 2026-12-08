@@ -130,8 +130,10 @@ describe('braveWebSearchTool', () => {
 
     const text = getFirstTextContent(result);
     expect(text).toContain('Found 1 web results for "open source".');
-    expect(text).toContain('You CANNOT see the result titles');
-    expect(text).toContain('click the + icon');
+    expect(text).toContain('The widget displays the individual results');
+    expect(text).toContain(
+      'If the widget shows Send to chat, ask them to click it and send the draft.',
+    );
     const structured = getMetaStructuredContent<WebStructuredContent>(result);
     expect(structured).toEqual({
       query: 'open source',

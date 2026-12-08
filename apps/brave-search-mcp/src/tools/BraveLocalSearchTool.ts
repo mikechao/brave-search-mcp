@@ -5,7 +5,7 @@ import type { LocalWebFallbackExecutor, ToolInterceptor, ToolLogger } from './to
 import { SafeSearchLevel } from 'brave-search';
 import { z } from 'zod';
 import { TOOL_NAMES } from '../tool-catalog.js';
-import { OPENAI_CDN_RESOURCE_DOMAIN } from '../ui-config.js';
+import { MCP_APP_RESOURCE_FILENAME, OPENAI_CDN_RESOURCE_DOMAIN } from '../ui-config.js';
 import {
   buildPagedStructuredContent,
   buildSearchToolResult,
@@ -14,6 +14,7 @@ import {
   executeTool,
   getErrorMessage,
   justificationInputSchema,
+  WIDGET_SELECTION_GUIDANCE,
   webResultSchema,
   webSearchOutputSchema,
 } from './tool-helpers.js';
@@ -82,7 +83,7 @@ export class BraveLocalSearchTool {
   public readonly outputSchema = localSearchOutputSchema;
 
   public readonly uiSpec: UiToolSpecConfig = {
-    mcpAppResourceUri: 'ui://brave-local-search/mcp-app.html',
+    mcpAppResourceUri: `ui://brave-local-search/${MCP_APP_RESOURCE_FILENAME}`,
     chatgptResourceUri: 'ui://brave-local-search/chatgpt-widget.html',
     title: 'Brave Local Search',
     mcpApp: {
@@ -314,13 +315,7 @@ export class BraveLocalSearchTool {
       widgetText =
         localItems.length === 0
           ? `No local results found for "${query}"`
-          : `Found ${localItems.length} local places for "${query}". ` +
-            'IMPORTANT: You CANNOT see the business names, addresses, or details. ' +
-            'The user sees a widget with places displayed on a map, but you have NO information about them. ' +
-            'Do NOT claim to see or describe any of the businesses. ' +
-            'Simply tell the user the places are displayed in the widget and wait for them to share details. ' +
-            'Tell the user to click the + icon on any place to add it to the conversation, ' +
-            'then you will be able to see and discuss that place.';
+          : `Found ${localItems.length} local places for "${query}". ${WIDGET_SELECTION_GUIDANCE}`;
     }
 
     return buildSearchToolResult(

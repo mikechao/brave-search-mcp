@@ -196,6 +196,11 @@ export function buildStructuredToolResult<TStructuredContent extends object>(
   return result;
 }
 
+export const WIDGET_SELECTION_GUIDANCE =
+  'The widget displays the individual results. Discuss details once they are available in the conversation. ' +
+  'Tell the user to click the + icon to select a result. If the widget shows Send to chat, ask them to click it and send the draft. ' +
+  'If the details are still unavailable, ask the user to paste the title or link.';
+
 export function buildSearchToolResult(
   structuredContent: Record<string, unknown>,
   widgetText?: string,

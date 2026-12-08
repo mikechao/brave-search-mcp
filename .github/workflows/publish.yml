@@ -50,6 +50,12 @@ jobs:
           test "${#tarballs[@]}" -eq 1
           npm --prefix "$scratch/npm" install --engine-strict --ignore-scripts --no-audit --no-fund "${tarballs[0]}"
           unzip -q "$RUNNER_TEMP/release-artifacts/brave-search-mcp.mcpb" -d "$scratch/mcpb"
+          for artifact_path in api build-reports cloudflare.config.ts vercel.json vite.config.ts; do
+            if [ -e "$scratch/mcpb/$artifact_path" ]; then
+              echo "Unexpected file or directory in MCPB: $artifact_path" >&2
+              exit 1
+            fi
+          done
 
           smoke_test() {
             printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"release-smoke","version":"1.0.0"},"io.modelcontextprotocol/clientCapabilities":{}}}}' |

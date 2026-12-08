@@ -16,15 +16,15 @@ import { createMockBraveSearch } from '../mocks/index.js';
 import { getFirstTextContent, getStructuredContent } from './tool-result-helpers.js';
 
 const ALL_UI_RESOURCE_URIS = [
-  'ui://brave-image-search/mcp-app.html',
+  'ui://brave-image-search/mcp-app-v3.html',
   'ui://brave-image-search/chatgpt-widget.html',
-  'ui://brave-news-search/mcp-app.html',
+  'ui://brave-news-search/mcp-app-v3.html',
   'ui://brave-news-search/chatgpt-widget.html',
-  'ui://brave-video-search/mcp-app.html',
+  'ui://brave-video-search/mcp-app-v3.html',
   'ui://brave-video-search/chatgpt-widget.html',
-  'ui://brave-web-search/mcp-app.html',
+  'ui://brave-web-search/mcp-app-v3.html',
   'ui://brave-web-search/chatgpt-widget.html',
-  'ui://brave-local-search/mcp-app.html',
+  'ui://brave-local-search/mcp-app-v3.html',
   'ui://brave-local-search/chatgpt-widget.html',
 ];
 const UI_RESOURCES = {
@@ -803,11 +803,11 @@ describe('braveMcpServer', () => {
             throw new TypeError('Expected UI metadata to include tool resource URIs');
           }
 
-          expect(mcpAppUri).toMatch(/^ui:\/\/.+\/mcp-app\.html$/);
+          expect(mcpAppUri).toMatch(/^ui:\/\/.+\/mcp-app-v3\.html$/);
           expect(chatgptUri).toMatch(/^ui:\/\/.+\/chatgpt-widget\.html$/);
           expect(resourceUriSet.has(mcpAppUri)).toBe(true);
           expect(resourceUriSet.has(chatgptUri)).toBe(true);
-          expect(mcpAppUri.replace(/\/mcp-app\.html$/, '')).toBe(
+          expect(mcpAppUri.replace(/\/mcp-app-v3\.html$/, '')).toBe(
             chatgptUri.replace(/\/chatgpt-widget\.html$/, ''),
           );
           expect(meta?.['openai/toolInvocation/invoking']).toBe(expectedMeta.invoking);

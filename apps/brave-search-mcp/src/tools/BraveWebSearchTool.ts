@@ -5,7 +5,7 @@ import type { ToolInterceptor, ToolLogger } from './tool-helpers.js';
 import { SafeSearchLevel } from 'brave-search';
 import { z } from 'zod';
 import { TOOL_NAMES } from '../tool-catalog.js';
-import { OPENAI_CDN_RESOURCE_DOMAIN } from '../ui-config.js';
+import { MCP_APP_RESOURCE_FILENAME, OPENAI_CDN_RESOURCE_DOMAIN } from '../ui-config.js';
 import {
   buildPagedStructuredContent,
   buildSearchToolResult,
@@ -15,6 +15,7 @@ import {
   getErrorMessage,
   justificationInputSchema,
   normalizeSearchThumbnail,
+  WIDGET_SELECTION_GUIDANCE,
   webSearchOutputSchema,
 } from './tool-helpers.js';
 
@@ -56,7 +57,7 @@ export class BraveWebSearchTool {
   public readonly outputSchema = webSearchOutputSchema;
 
   public readonly uiSpec: UiToolSpecConfig = {
-    mcpAppResourceUri: 'ui://brave-web-search/mcp-app.html',
+    mcpAppResourceUri: `ui://brave-web-search/${MCP_APP_RESOURCE_FILENAME}`,
     chatgptResourceUri: 'ui://brave-web-search/chatgpt-widget.html',
     title: 'Brave Web Search',
     mcpApp: {
@@ -157,13 +158,7 @@ export class BraveWebSearchTool {
     }
 
     const widgetText = this.isUI
-      ? `Found ${webItems.length} web results for "${query}". ` +
-        'IMPORTANT: You CANNOT see the result titles, URLs, or descriptions. ' +
-        'The user sees a widget with the results, but you have NO information about them. ' +
-        'Do NOT claim to see details or describe what the results are about. ' +
-        'Simply tell the user the results are displayed in the widget and wait for them to share details. ' +
-        'Tell the user to click the + icon on any result to add it to the conversation, ' +
-        'then you will be able to see and discuss that result.'
+      ? `Found ${webItems.length} web results for "${query}". ${WIDGET_SELECTION_GUIDANCE}`
       : undefined;
 
     return buildSearchToolResult(

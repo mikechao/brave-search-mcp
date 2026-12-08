@@ -5,7 +5,7 @@ import type { ToolInterceptor, ToolLogger } from './tool-helpers.js';
 import { SafeSearchLevel } from 'brave-search';
 import { z } from 'zod';
 import { TOOL_NAMES } from '../tool-catalog.js';
-import { OPENAI_CDN_RESOURCE_DOMAIN } from '../ui-config.js';
+import { MCP_APP_RESOURCE_FILENAME, OPENAI_CDN_RESOURCE_DOMAIN } from '../ui-config.js';
 import {
   buildPagedStructuredContent,
   buildSearchToolResult,
@@ -16,6 +16,7 @@ import {
   getErrorMessage,
   justificationInputSchema,
   normalizeSearchThumbnail,
+  WIDGET_SELECTION_GUIDANCE,
 } from './tool-helpers.js';
 
 const videoSearchInputSchema = z.object({
@@ -103,7 +104,7 @@ export class BraveVideoSearchTool {
   public readonly outputSchema = videoSearchOutputSchema;
 
   public readonly uiSpec: UiToolSpecConfig = {
-    mcpAppResourceUri: 'ui://brave-video-search/mcp-app.html',
+    mcpAppResourceUri: `ui://brave-video-search/${MCP_APP_RESOURCE_FILENAME}`,
     chatgptResourceUri: 'ui://brave-video-search/chatgpt-widget.html',
     title: 'Brave Video Search',
     mcpApp: {
@@ -235,13 +236,7 @@ export class BraveVideoSearchTool {
     }
 
     const widgetText = this.isUI
-      ? `Found ${videoItems.length} videos for "${query}". ` +
-        'IMPORTANT: You CANNOT see the video titles, creators, or descriptions. ' +
-        'The user sees a widget with the videos, but you have NO information about them. ' +
-        'Do NOT claim to see details or describe what the videos are about. ' +
-        'Simply tell the user the videos are displayed in the widget and wait for them to share details. ' +
-        'Tell the user to click the + icon on any video to add it to the conversation, ' +
-        'then you will be able to see and discuss that video.'
+      ? `Found ${videoItems.length} videos for "${query}". ${WIDGET_SELECTION_GUIDANCE}`
       : undefined;
 
     return buildSearchToolResult(

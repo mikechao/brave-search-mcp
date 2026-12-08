@@ -389,7 +389,7 @@ describe('braveLocalSearchTool', () => {
     expect(mockBraveSearch.localDescriptionsSearch).toHaveBeenCalledWith(['loc-2']);
     const text = getFirstTextContent(result);
     expect(text).toContain('Found 1 local places for "coffee seattle".');
-    expect(text).toContain('You CANNOT see the business names');
+    expect(text).toContain('The widget displays the individual results');
     const structured = getMetaStructuredContent<LocalStructuredContent>(result);
     expect(structured.moreResultsAvailable).toBe(true);
     expect(structured.items[0]).toEqual({
@@ -524,7 +524,7 @@ describe('braveLocalSearchTool', () => {
 
     const text = getFirstTextContent(result);
     expect(text).toContain('Found 2 local places for "coffee seattle".');
-    expect(text).toContain('You CANNOT see the business names');
+    expect(text).toContain('The widget displays the individual results');
 
     const structured = getMetaStructuredContent<LocalStructuredContent>(result);
     expect(structured).toEqual({

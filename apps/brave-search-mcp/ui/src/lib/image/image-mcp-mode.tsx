@@ -78,6 +78,7 @@ export default function ImageMcpAppMode() {
     async (images: ContextImage[]) => {
       if (!app) return;
       const sequence = ++contextUpdateSequenceRef.current;
+      setContextImages(images);
 
       const contentText =
         images.length > 0
@@ -96,6 +97,10 @@ export default function ImageMcpAppMode() {
           : 'No images selected.';
       const textOnlyContent: ContentBlock[] = [{ type: 'text', text: contentText }];
       const contentWithImages: ContentBlock[] = [...textOnlyContent];
+      const updateTextContext = () =>
+        app.updateModelContext({ content: textOnlyContent }).catch(err => {
+          console.warn('Failed to update image model context:', err);
+        });
 
       // Hosts can accept text context without advertising image support or any context capability.
       const supportsImageContext =
@@ -156,14 +161,10 @@ export default function ImageMcpAppMode() {
         } catch (err) {
           if (sequence !== contextUpdateSequenceRef.current) return;
           console.warn('Could not send image bytes, falling back to text-only context.', err);
-          await app.updateModelContext({ content: textOnlyContent });
+          await updateTextContext();
         }
       } else {
-        await app.updateModelContext({ content: textOnlyContent });
-      }
-
-      if (sequence === contextUpdateSequenceRef.current) {
-        setContextImages(images);
+        await updateTextContext();
       }
     },
     [app],

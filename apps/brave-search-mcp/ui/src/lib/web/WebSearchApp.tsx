@@ -28,6 +28,7 @@ export interface WebSearchAppProps extends WidgetProps {
 export default function WebSearchApp({
   toolResult,
   hostContext,
+  sendMessage,
   openLink,
   sendLog,
   displayMode,
@@ -165,6 +166,8 @@ export default function WebSearchApp({
       hostContext={hostContext}
       displayMode={displayMode}
       requestDisplayMode={requestDisplayMode}
+      sendMessage={sendMessage}
+      selectedResults={contextResults}
       pagination={
         canPaginate
           ? {

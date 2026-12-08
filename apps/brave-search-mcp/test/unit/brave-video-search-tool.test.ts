@@ -160,8 +160,10 @@ describe('braveVideoSearchTool', () => {
 
     const text = getFirstTextContent(result);
     expect(text).toContain('Found 2 videos for "music videos".');
-    expect(text).toContain('You CANNOT see the video titles');
-    expect(text).toContain('click the + icon');
+    expect(text).toContain('The widget displays the individual results');
+    expect(text).toContain(
+      'If the widget shows Send to chat, ask them to click it and send the draft.',
+    );
     const structured = getMetaStructuredContent<VideoStructuredContent>(result);
     expect(structured.returnedCount).toBe(2);
     expect(structured.moreResultsAvailable).toBe(true);

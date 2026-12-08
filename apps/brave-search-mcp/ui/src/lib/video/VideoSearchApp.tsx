@@ -37,6 +37,7 @@ export interface VideoSearchAppProps extends WidgetProps {
 export default function VideoSearchApp({
   toolResult,
   hostContext,
+  sendMessage,
   openLink,
   sendLog,
   displayMode,
@@ -273,6 +274,8 @@ export default function VideoSearchApp({
         hostContext={hostContext}
         displayMode={displayMode}
         requestDisplayMode={requestDisplayMode}
+        sendMessage={sendMessage}
+        selectedResults={contextVideos}
         pagination={
           canPaginate
             ? {

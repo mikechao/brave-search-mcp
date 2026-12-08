@@ -27,6 +27,7 @@ export interface NewsSearchAppProps extends WidgetProps {
 export default function NewsSearchApp({
   toolResult,
   hostContext,
+  sendMessage,
   openLink,
   sendLog,
   displayMode,
@@ -152,6 +153,8 @@ export default function NewsSearchApp({
       hostContext={hostContext}
       displayMode={displayMode}
       requestDisplayMode={requestDisplayMode}
+      sendMessage={sendMessage}
+      selectedResults={contextArticles}
       pagination={
         canPaginate
           ? {

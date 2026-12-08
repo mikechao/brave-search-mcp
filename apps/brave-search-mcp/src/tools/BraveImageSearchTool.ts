@@ -5,13 +5,14 @@ import type { ToolInterceptor, ToolLogger } from './tool-helpers.js';
 import { SafeSearchLevel } from 'brave-search';
 import { z } from 'zod';
 import { TOOL_NAMES } from '../tool-catalog.js';
-import { OPENAI_CDN_RESOURCE_DOMAIN } from '../ui-config.js';
+import { MCP_APP_RESOURCE_FILENAME, OPENAI_CDN_RESOURCE_DOMAIN } from '../ui-config.js';
 import {
   buildSearchToolResult,
   buildToolErrorResult,
   executeTool,
   getErrorMessage,
   justificationInputSchema,
+  WIDGET_SELECTION_GUIDANCE,
 } from './tool-helpers.js';
 
 const imageSearchInputSchema = z.object({
@@ -56,7 +57,7 @@ export class BraveImageSearchTool {
   public readonly outputSchema = imageSearchOutputSchema;
 
   public readonly uiSpec: UiToolSpecConfig = {
-    mcpAppResourceUri: 'ui://brave-image-search/mcp-app.html',
+    mcpAppResourceUri: `ui://brave-image-search/${MCP_APP_RESOURCE_FILENAME}`,
     chatgptResourceUri: 'ui://brave-image-search/chatgpt-widget.html',
     title: 'Brave Image Search',
     mcpApp: {
@@ -147,8 +148,8 @@ export class BraveImageSearchTool {
     }
     const widgetText = this.isUI
       ? `Found ${imageItems.length} image results for "${query}". ` +
-        'The individual results are initially visible only to the user in the widget. ' +
-        'Tell the user they can click the + icon on an image to share its details. ' +
+        WIDGET_SELECTION_GUIDANCE +
+        ' ' +
         'The client may also share the image itself. Describe its appearance only if you receive the actual image in context. ' +
         'If the user asks about its appearance and you receive only its details, ask them to attach the image directly.'
       : undefined;

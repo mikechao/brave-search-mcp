@@ -1,6 +1,8 @@
 import type { CallToolResult, StandardSchemaWithJSON } from '@modelcontextprotocol/server';
 
 export const CHATGPT_MIME_TYPE = 'text/html+skybridge';
+// A new resource URI lets hosts fetch updated widget HTML after an extension reinstall.
+export const MCP_APP_RESOURCE_FILENAME = 'mcp-app-v3.html';
 export const OPENAI_CDN_RESOURCE_DOMAIN = 'https://cdn.openai.com';
 export const OPENAI_WIDGET_DOMAIN = 'mc-brave-search-mcp';
 

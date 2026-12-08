@@ -4,7 +4,7 @@ import type { UiToolSpecConfig } from '../ui-config.js';
 import type { ToolInterceptor, ToolLogger } from './tool-helpers.js';
 import { z } from 'zod';
 import { TOOL_NAMES } from '../tool-catalog.js';
-import { OPENAI_CDN_RESOURCE_DOMAIN } from '../ui-config.js';
+import { MCP_APP_RESOURCE_FILENAME, OPENAI_CDN_RESOURCE_DOMAIN } from '../ui-config.js';
 import {
   buildPagedStructuredContent,
   buildSearchToolResult,
@@ -15,6 +15,7 @@ import {
   getErrorMessage,
   justificationInputSchema,
   normalizeSearchThumbnail,
+  WIDGET_SELECTION_GUIDANCE,
 } from './tool-helpers.js';
 
 const newsSearchInputSchema = z.object({
@@ -78,7 +79,7 @@ export class BraveNewsSearchTool {
   public readonly outputSchema = newsSearchOutputSchema;
 
   public readonly uiSpec: UiToolSpecConfig = {
-    mcpAppResourceUri: 'ui://brave-news-search/mcp-app.html',
+    mcpAppResourceUri: `ui://brave-news-search/${MCP_APP_RESOURCE_FILENAME}`,
     chatgptResourceUri: 'ui://brave-news-search/chatgpt-widget.html',
     title: 'Brave News Search',
     mcpApp: {
@@ -206,13 +207,7 @@ export class BraveNewsSearchTool {
     });
 
     const widgetText = this.isUI
-      ? `Found ${newsItems.length} news articles for "${query}". ` +
-        'IMPORTANT: You CANNOT see the article titles, sources, or content. ' +
-        'The user sees a widget with the articles, but you have NO information about them. ' +
-        'Do NOT claim to see headlines or describe what the articles are about. ' +
-        'Simply tell the user the articles are displayed in the widget and wait for them to share details.' +
-        'Tell the user to click the + icon on any article to add it to the conversation, ' +
-        'then you will be able to see and discuss that article.'
+      ? `Found ${newsItems.length} news articles for "${query}". ${WIDGET_SELECTION_GUIDANCE}`
       : undefined;
 
     return buildSearchToolResult(

@@ -33,6 +33,7 @@ export interface ImageSearchAppProps extends WidgetProps {
 export default function ImageSearchApp({
   toolResult,
   hostContext,
+  sendMessage,
   openLink,
   sendLog,
   displayMode,
@@ -116,6 +117,12 @@ export default function ImageSearchApp({
       hostContext={hostContext}
       displayMode={displayMode}
       requestDisplayMode={requestDisplayMode}
+      sendMessage={sendMessage}
+      selectedResults={contextImages.map(image => ({
+        title: image.title,
+        url: image.pageUrl,
+        description: `Image: ${image.imageUrl}`,
+      }))}
     >
       <section className="image-grid">
         {items.map(item => {

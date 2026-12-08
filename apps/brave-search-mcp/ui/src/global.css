@@ -477,6 +477,36 @@ body {
   text-align: center;
 }
 
+.app-footer--with-chat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.send-to-chat {
+  grid-column: -2 / -1;
+  justify-self: end;
+  white-space: nowrap;
+}
+
+.chat-status {
+  grid-column: 1 / -1;
+  justify-self: end;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: right;
+}
+
+@media (min-width: 560px) {
+  .app-footer--with-chat {
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  .app-footer--with-chat .pagination {
+    grid-column: 2;
+  }
+}
+
 /* =====================
    Shared Context Selection
    ===================== */

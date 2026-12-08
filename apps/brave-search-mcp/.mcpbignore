@@ -7,7 +7,11 @@ src/**
 .vscode/
 .github/
 postcss.config.mjs
-vite.server.config.ts
+vite.config.ts
+vercel.json
+cloudflare.config.ts
+api/
+build-reports/
 scripts/
 .changeset/
 ui/**

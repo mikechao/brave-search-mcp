@@ -138,8 +138,10 @@ describe('braveNewsSearchTool', () => {
 
     const text = getFirstTextContent(result);
     expect(text).toContain('Found 2 news articles for "tech".');
-    expect(text).toContain('You CANNOT see the article titles');
-    expect(text).toContain('click the + icon');
+    expect(text).toContain('The widget displays the individual results');
+    expect(text).toContain(
+      'If the widget shows Send to chat, ask them to click it and send the draft.',
+    );
     const structured = getMetaStructuredContent<NewsStructuredContent>(result);
     expect(structured.returnedCount).toBe(2);
     expect(structured.moreResultsAvailable).toBe(true);

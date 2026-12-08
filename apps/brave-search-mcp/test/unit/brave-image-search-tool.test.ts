@@ -166,8 +166,10 @@ describe('braveImageSearchTool', () => {
 
     const text = getFirstTextContent(result);
     expect(text).toContain('Found 1 image results for "landscape".');
-    expect(text).toContain('The individual results are initially visible only to the user');
-    expect(text).toContain('click the + icon on an image to share its details');
+    expect(text).toContain('The widget displays the individual results');
+    expect(text).toContain(
+      'If the widget shows Send to chat, ask them to click it and send the draft.',
+    );
     expect(text).toContain(
       'Describe its appearance only if you receive the actual image in context.',
     );

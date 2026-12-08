@@ -5,9 +5,11 @@ import type { ReactNode } from 'react';
  */
 import type { WidgetToolVariant } from '#tool-catalog';
 import type { WidgetProps } from '../../widget-props';
+import { useState } from 'react';
 import { TOOL_NAMES } from '#tool-catalog';
 import { FullscreenButton } from './FullscreenButton';
 import { PaginationButton } from './PaginationButton';
+import { stripHtml } from './sanitize';
 
 interface SpinnerProps {
   size: number;
@@ -37,6 +39,12 @@ export interface ContextConfig {
   count: number;
   onAddAll: () => void;
   addAllDisabled: boolean;
+}
+
+interface SelectedResult {
+  title: string;
+  url?: string;
+  description?: string;
 }
 
 export interface SearchAppLayoutProps {
@@ -74,6 +82,8 @@ export interface SearchAppLayoutProps {
   pagination?: PaginationConfig;
   /** Optional context selection controls */
   context?: ContextConfig;
+  selectedResults?: readonly SelectedResult[];
+  sendMessage?: WidgetProps['sendMessage'];
   /** Safe area insets from host */
   hostContext?: WidgetProps['hostContext'];
   /** Current display mode */
@@ -100,10 +110,39 @@ export function SearchAppLayout({
   children,
   pagination,
   context,
+  selectedResults,
+  sendMessage,
   hostContext,
   displayMode,
   requestDisplayMode,
 }: SearchAppLayoutProps) {
+  const [messageStatus, setMessageStatus] = useState<'idle' | 'sending' | 'accepted' | 'failed'>(
+    'idle',
+  );
+  const hasSelection = Boolean(selectedResults?.length);
+
+  async function sendSelection() {
+    if (!sendMessage || !selectedResults?.length || messageStatus === 'sending') return;
+
+    setMessageStatus('sending');
+    try {
+      const results = selectedResults.map((result, index) =>
+        [`${index + 1}. ${stripHtml(result.title)}`, result.url, stripHtml(result.description)]
+          .filter(Boolean)
+          .join('\n'),
+      );
+      const { isError } = await sendMessage({
+        role: 'user',
+        content: [
+          { type: 'text', text: `Selected Brave ${brandSub} results\n\n${results.join('\n\n')}` },
+        ],
+      });
+      setMessageStatus(isError ? 'failed' : 'accepted');
+    } catch {
+      setMessageStatus('failed');
+    }
+  }
+
   const safeAreaInsets = hostContext?.safeAreaInsets;
   // When safe area bottom is present (ChatGPT fullscreen), shift the entire container up
   // This moves everything above the ChatGPT prompt bar cleanly
@@ -116,9 +155,6 @@ export function SearchAppLayout({
     marginBottom: safeAreaInsets?.bottom,
   };
 
-  // No special footer positioning needed - it moves with the container
-  const footerStyle = undefined;
-
   const handleFullscreenToggle = () => {
     if (requestDisplayMode) {
       const nextMode = displayMode === 'fullscreen' ? 'inline' : 'fullscreen';
@@ -130,6 +166,13 @@ export function SearchAppLayout({
   const pageInfo = pagination ? ` · Page ${pagination.pageNumber}` : '';
   const contextInfo = context && context.count > 0 ? ` · ${context.count} in context` : '';
   const isPaginationLoading = Boolean(pagination?.isLoading && hasData && !isEmpty);
+  const visiblePagination =
+    pagination &&
+    hasData &&
+    (!isEmpty || pagination.hasPrevious || pagination.hasNext || pagination.isLoading)
+      ? pagination
+      : undefined;
+  const showSendToChat = Boolean(sendMessage && hasData && (!isEmpty || hasSelection));
   const isAddAllDisabled = Boolean(context?.addAllDisabled || isPaginationLoading);
   const addAllButtonStateClass = isAddAllDisabled
     ? 'cursor-not-allowed border-[var(--color-border-disabled)] bg-[var(--color-background-disabled)] text-[var(--color-text-disabled)]'
@@ -235,29 +278,51 @@ export function SearchAppLayout({
         </section>
       )}
 
-      {pagination &&
-        hasData &&
-        (!isEmpty || pagination.hasPrevious || pagination.hasNext || pagination.isLoading) && (
-          <footer className="app-footer" style={footerStyle}>
+      {(visiblePagination || showSendToChat) && (
+        <footer className={`app-footer${showSendToChat ? ' app-footer--with-chat' : ''}`}>
+          {visiblePagination && (
             <nav className="pagination" aria-label="Pagination">
               <PaginationButton
                 direction="previous"
-                onClick={pagination.onPrevious}
-                disabled={!pagination.hasPrevious || pagination.isLoading}
+                onClick={visiblePagination.onPrevious}
+                disabled={!visiblePagination.hasPrevious || visiblePagination.isLoading}
                 aria-label="Previous page"
               />
               <span className="pagination-info">
-                {pagination.isLoading ? 'Loading...' : `Page ${pagination.pageNumber}`}
+                {visiblePagination.isLoading
+                  ? 'Loading...'
+                  : `Page ${visiblePagination.pageNumber}`}
               </span>
               <PaginationButton
                 direction="next"
-                onClick={pagination.onNext}
-                disabled={!pagination.hasNext || pagination.isLoading}
+                onClick={visiblePagination.onNext}
+                disabled={!visiblePagination.hasNext || visiblePagination.isLoading}
                 aria-label="Next page"
               />
             </nav>
-          </footer>
-        )}
+          )}
+          {showSendToChat && (
+            <button
+              type="button"
+              className="send-to-chat inline-flex h-8 items-center rounded-full border border-[var(--border)] bg-[var(--bg-muted)] px-3 text-[13px] font-medium text-[var(--bg-ink)] hover:bg-[var(--color-background-secondary-soft-alpha-hover)] disabled:opacity-50"
+              onClick={sendSelection}
+              disabled={!hasSelection || messageStatus === 'sending'}
+            >
+              {messageStatus === 'sending' ? 'Sending…' : 'Send to chat'}
+            </button>
+          )}
+          {showSendToChat && hasSelection && messageStatus === 'failed' && (
+            <span className="chat-status" role="status">
+              Could not send the selection. Try again or paste the link into chat.
+            </span>
+          )}
+          {showSendToChat && hasSelection && messageStatus === 'accepted' && (
+            <span className="chat-status" role="status">
+              Check the chat for your selection.
+            </span>
+          )}
+        </footer>
+      )}
     </main>
   );
 }

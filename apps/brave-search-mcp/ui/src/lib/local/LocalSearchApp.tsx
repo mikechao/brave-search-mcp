@@ -32,6 +32,7 @@ export interface LocalSearchAppProps extends WidgetProps {
 export default function LocalSearchApp({
   toolResult,
   hostContext,
+  sendMessage,
   openLink,
   sendLog,
   displayMode,
@@ -197,6 +198,11 @@ export default function LocalSearchApp({
       hostContext={hostContext}
       displayMode={displayMode}
       requestDisplayMode={requestDisplayMode}
+      sendMessage={sendMessage}
+      selectedResults={contextPlaces.map(place => ({
+        title: place.name,
+        description: place.address,
+      }))}
       pagination={
         canPaginate
           ? {
