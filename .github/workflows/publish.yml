@@ -13,9 +13,9 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6.1.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - name: Install dependencies and build
@@ -69,7 +69,7 @@ jobs:
           cd "$scratch/mcpb"
           smoke_test node dist/index.js
           node "$http_smoke" "$scratch/tls" node dist/index.js
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-artifacts
           path: ${{ runner.temp }}/release-artifacts
@@ -82,10 +82,10 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-artifacts
           path: ${{ runner.temp }}/release-artifacts
@@ -102,12 +102,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-artifacts
           path: ${{ runner.temp }}/release-artifacts
       - name: Upload MCPB to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: ${{ runner.temp }}/release-artifacts/brave-search-mcp.mcpb
           fail_on_unmatched_files: true
