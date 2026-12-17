@@ -26,6 +26,8 @@ overrides:
   'rehype-katex@7>katex': 0.18.2
   tinypool@<2.1.2: 2.1.2
   vite-prerender-plugin@<0.5.13: 0.5.13
+  # Use a css-select release that supports the patched css-what 8.x.
+  'vite-prerender-plugin@0.5>node-html-parser': 9.0.22
   ws@>=8.0.0 <8.23.0: 8.23.0
   yaml: 2.9.0
 
