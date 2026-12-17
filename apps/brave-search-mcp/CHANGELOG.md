@@ -1,5 +1,13 @@
 # brave-search-mcp
 
+## 3.0.1
+
+### Patch Changes
+
+- Add a link in the README where users can share how they use Brave Search MCP and what updates from the server would help their workflows.
+
+  Update transitive `semver` and `css-what` dependencies to patched versions.
+
 ## 3.0.0
 
 ### Major Changes

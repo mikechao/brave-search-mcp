@@ -6,7 +6,7 @@ An MCP Server implementation that integrates the [Brave Search API](https://brav
   <img width="380" height="200" src="https://glama.ai/mcp/servers/@mikechao/brave-search-mcp/badge" alt="Brave Search MCP server" />
 </a>
 
-[Get started](#get-started) · [Search widgets](#openai-apps--mcp-apps-support) · [Configuration](#configuration) · [Tools](#tools) · [MCP client compatibility](#mcp-client-compatibility)
+[Get started](#get-started) · [Search widgets](#openai-apps--mcp-apps-support) · [Configuration](#configuration) · [Tools](#tools) · [MCP client compatibility](#mcp-client-compatibility) · [Share how you use Brave Search MCP](https://github.com/mikechao/brave-search-mcp/discussions/10)
 
 ## Features
 
